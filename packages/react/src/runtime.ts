@@ -2,6 +2,7 @@ import { createElement, type ComponentType } from 'react';
 import { collectInto, type Registered } from './core/composition.js';
 import { ConfigContext, TimelineContext, type VideoConfig } from './core/context.js';
 import { env } from './core/env.js';
+import { webComponentNames } from './core/web.js';
 import { Root } from './render/reconciler.js';
 import { serialize } from './render/serialize.js';
 import type { WireNode } from './render/tree.js';
@@ -122,6 +123,12 @@ export const runtime = {
       defaultProps: c.defaultProps,
       ...(c.backgroundColor ? { background: c.backgroundColor } : {}),
     }));
+  },
+
+  /** Names of the components that run in a browser; the worker bundles for it if any. */
+  webComponents(): string[] {
+    registered();
+    return webComponentNames();
   },
 
   fonts() {

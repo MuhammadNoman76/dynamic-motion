@@ -10,6 +10,8 @@ interface Environment {
   root: string;
   /** Directory `staticFile()` resolves against. */
   publicDir: string;
+  /** The page that hosts web components, once the worker has built it. */
+  webPage?: string;
   /** Props given on the command line. */
   inputProps: Record<string, unknown>;
   fontFiles: string[];
@@ -43,6 +45,48 @@ export function env(): Environment {
     g[KEY] = e;
   }
   return e;
+}
+
+/** True when the code runs inside the browser page of a web layer. */
+export function inBrowser(): boolean {
+  return typeof document !== 'undefined' && typeof window !== 'undefined';
+}
+
+/**
+ * Turn a `src` into something the current environment can load. In the browser, paths
+ * relative to the entry file and absolute paths become `file:` URLs.
+ */
+export function resolveAsset(src: string): string {
+  if (!inBrowser() || /^(https?:|file:|data:|blob:)/i.test(src)) return src;
+  const normalized = src.replace(/\\/g, '/');
+  if (/^[A-Za-z]:\//.test(normalized)) return `file:///${encodeURI(normalized)}`;
+  if (normalized.startsWith('/')) return `file://${encodeURI(normalized)}`;
+  return `${env().root.replace(/\/+$/, '')}/${encodeURI(normalized)}`;
+}
+
+/** Resolves when every `delayRender` handle has been released. */
+export function whenSettled(timeoutMs = 30_000): Promise<void> {
+  const e = env();
+  if (e.pending.size === 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const labels = [...e.pending.values()].join(', ');
+      e.pending.clear();
+      e.onSettled = null;
+      reject(new Error(`delayRender was not continued within ${timeoutMs / 1000} s: ${labels}`));
+    }, timeoutMs);
+    e.onSettled = () => {
+      clearTimeout(timer);
+      e.onSettled = null;
+      if (e.cancelled) {
+        const error = e.cancelled;
+        e.cancelled = null;
+        reject(error);
+      } else {
+        resolve();
+      }
+    };
+  });
 }
 
 /**
@@ -88,6 +132,19 @@ export function loadGoogleFont(
     for (const w of weights) if (!existing.weights.includes(w)) existing.weights.push(w);
   } else {
     e.googleFonts.push({ family, weights, italic });
+  }
+  if (inBrowser()) {
+    // Inside a web layer the browser loads the font itself.
+    const axis = italic
+      ? `ital,wght@${[0, 1].flatMap((i) => weights.map((w) => `${i},${w}`)).join(';')}`
+      : `wght@${weights.join(';')}`;
+    const href = `https://fonts.googleapis.com/css2?family=${family.trim().replace(/ /g, '+')}:${axis}&display=swap`;
+    if (!document.querySelector(`link[href="${href}"]`)) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = href;
+      document.head.appendChild(link);
+    }
   }
   return family;
 }

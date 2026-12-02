@@ -377,6 +377,9 @@ fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result
         "props": props,
     });
     let seek = tab.page.eval(&format!("__dmotion.seek({state})"))?;
+    if let Some(problem) = seek["fatal"].as_str() {
+        bail!("{problem}");
+    }
     if let Some(errors) = seek["errors"].as_array() {
         for e in errors.iter().filter_map(Value::as_str) {
             eprintln!("warning: HTML layer script error: {e}");

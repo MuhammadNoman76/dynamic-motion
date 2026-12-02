@@ -63,6 +63,17 @@
       for (const ev of events) addEventListener.call(el, ev, resolve, { once: true });
     });
 
+  // Pages can hold a frame back until asynchronous work is done, and can abort the
+  // render instead of producing a wrong picture.
+  let waits = [];
+  let fatal = null;
+  info.waitUntil = (promise) => {
+    waits.push(promise);
+  };
+  info.fail = (message) => {
+    if (fatal === null) fatal = String(message);
+  };
+
   window.dmotion = info;
   window.__dmotion = {
     setBody(html) {
@@ -84,6 +95,11 @@
         }
       }
       window.dispatchEvent(new CustomEvent('dmotion:frame', { detail: info }));
+      for (let round = 0; waits.length > 0 && round < 100; round++) {
+        const pending = waits;
+        waits = [];
+        await Promise.all(pending.map((p) => Promise.resolve(p).catch((e) => info.fail(e))));
+      }
 
       // CSS animations, transitions and the Web Animations API are paused and scrubbed.
       const animations = document.getAnimations ? document.getAnimations() : [];
@@ -105,7 +121,10 @@
 
       const reported = errors;
       errors = [];
+      const failure = fatal;
+      fatal = null;
       return {
+        fatal: failure,
         // A page counts as animated when something in it can change with time: running
         // animations, frame callbacks or listeners, timers, or self-painting elements.
         animated:

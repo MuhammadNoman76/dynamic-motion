@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "dm-assets"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "parking_lot",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "dm-audio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-assets",
@@ -319,18 +319,20 @@ dependencies = [
 
 [[package]]
 name = "dm-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dm-html",
  "dm-js",
  "dynamic-motion",
+ "image",
  "serde_json",
 ]
 
 [[package]]
 name = "dm-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -338,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "dm-export"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-assets",
@@ -351,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "dm-html"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "image",
@@ -361,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "dm-js"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-core",
@@ -373,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "dm-preview"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-core",
@@ -386,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "dm-render"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-assets",
@@ -404,7 +406,7 @@ dependencies = [
 
 [[package]]
 name = "dm-scene"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "dm-core",
@@ -421,7 +423,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "dynamic-motion"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
