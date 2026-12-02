@@ -1,0 +1,19 @@
+[package]
+name = "dm-export"
+description = "Parallel frame rendering and FFmpeg encoding for Dynamic Motion."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+dm-scene.workspace = true
+dm-render.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+dm-scene.workspace = true

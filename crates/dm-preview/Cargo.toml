@@ -1,0 +1,18 @@
+[package]
+name = "dm-preview"
+description = "Real-time preview window for Dynamic Motion compositions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+dm-scene.workspace = true
+dm-render.workspace = true
+minifb.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+anyhow.workspace = true

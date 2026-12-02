@@ -1,0 +1,21 @@
+[package]
+name = "dm-render"
+description = "Native CPU rasterizer for Dynamic Motion scenes (shapes, text, images, video, effects, motion blur)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+dm-scene.workspace = true
+tiny-skia.workspace = true
+kurbo.workspace = true
+fontdb.workspace = true
+rustybuzz.workspace = true
+image.workspace = true
+parking_lot.workspace = true
+anyhow.workspace = true
+rayon.workspace = true

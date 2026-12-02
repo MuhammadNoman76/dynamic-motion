@@ -1,0 +1,37 @@
+{
+  "id": "Intro",
+  "description": "Starter project - edit me and run `dmotion preview intro.json`",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 5,
+  "timeUnit": "seconds",
+  "background": "#0b1020",
+  "layers": [
+    {
+      "type": "circle", "radius": 520,
+      "fill": { "radial": { "colors": ["#4f46e555", "#0b102000"] } },
+      "position": [{ "t": 0, "v": [700, 500] }, { "t": 5, "v": [1220, 580], "ease": "easeInOutSine" }],
+      "blend": "screen"
+    },
+    {
+      "type": "text", "text": "DYNAMIC MOTION", "size": 140, "weight": 800, "letterSpacing": 6,
+      "fill": { "linear": { "angle": 90, "colors": ["#e0e7ff", "#a5b4fc", "#67e8f9"] } },
+      "position": [960, 500],
+      "animate": { "type": "rise", "stagger": 0.04, "duration": 0.6 },
+      "exit": { "type": "blur", "duration": 0.5 }
+    },
+    {
+      "type": "rect", "width": 520, "height": 6, "radius": 3, "fill": "#67e8f9",
+      "position": [960, 600], "start": 0.6,
+      "enter": { "type": "wipe", "duration": 0.6, "ease": "easeInOutCubic" },
+      "exit": { "type": "fade", "duration": 0.4 }
+    },
+    {
+      "type": "text", "text": "Programmatic video, rendered natively in Rust", "size": 40,
+      "fill": "#94a3b8", "position": [960, 660], "start": 1.0,
+      "enter": { "type": "slideUp", "duration": 0.6, "distance": 30 },
+      "exit": { "type": "fade", "duration": 0.4 }
+    }
+  ]
+}

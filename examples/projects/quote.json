@@ -1,0 +1,35 @@
+{
+  "id": "Quote",
+  "description": "Square social post with a typewriter quote",
+  "width": 1080,
+  "height": 1080,
+  "fps": 30,
+  "duration": 8,
+  "timeUnit": "seconds",
+  "background": "#fdf6e3",
+  "layers": [
+    {
+      "type": "star", "points": 12, "innerRadius": 380, "outerRadius": 460,
+      "fill": "#f4e9cf", "position": [540, 540],
+      "rotation": [{ "t": 0, "v": 0 }, { "t": 8, "v": 30 }]
+    },
+    {
+      "type": "text", "text": "“", "size": 260, "weight": 800, "fill": "#e76f51",
+      "position": [540, 250], "enter": { "type": "pop", "duration": 0.6 }
+    },
+    {
+      "type": "text",
+      "text": "Simplicity is prerequisite for reliability.",
+      "size": 64, "weight": 700, "fill": "#264653", "maxWidth": 820, "lineHeight": 1.25,
+      "position": [540, 520], "start": 0.5, "typewriter": 18
+    },
+    {
+      "type": "rect", "width": 120, "height": 6, "radius": 3, "fill": "#e76f51",
+      "position": [540, 700], "start": 3.2, "enter": { "type": "scale", "duration": 0.4 }
+    },
+    {
+      "type": "text", "text": "Edsger W. Dijkstra", "size": 40, "fill": "#2a9d8f",
+      "position": [540, 760], "start": 3.4, "enter": { "type": "slideUp", "duration": 0.5, "distance": 24 }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+[package]
+name = "dm-cli"
+description = "The `dmotion` command line: render JSON video projects and scaffold new Rust video projects."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "dmotion"
+path = "src/main.rs"
+
+[dependencies]
+dynamic-motion.workspace = true
+anyhow.workspace = true
+clap.workspace = true

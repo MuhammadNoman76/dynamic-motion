@@ -1,0 +1,19 @@
+[package]
+name = "dm-scene"
+description = "Scene graph, timing containers and compositions for Dynamic Motion."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+kurbo.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
