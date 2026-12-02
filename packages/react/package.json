@@ -1,6 +1,6 @@
 {
   "name": "dynamic-motion",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Write videos in React and TypeScript, rendered by the native Dynamic Motion engine.",
   "license": "Apache-2.0",
   "repository": {
@@ -23,7 +23,8 @@
     }
   },
   "bin": {
-    "dmotion": "bin/dmotion.js"
+    "dmotion": "bin/dmotion.js",
+    "dynamic-motion": "bin/dmotion.js"
   },
   "files": [
     "dist",

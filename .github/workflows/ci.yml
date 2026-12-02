@@ -73,6 +73,29 @@ jobs:
           ./target/release/dmotion render examples/react/src/index.tsx WebShowcase -o out/react-web.mp4 --quiet --frames 40-59
           ./target/release/dmotion render examples/react/src/index.tsx BrowserOnly -o out/react-browser-only.mp4 --quiet
           ls -la out
+      # What a React user gets: the package as it would be published, installed into an
+      # empty project with nothing but React next to it.
+      - name: Install the packed npm package in a fresh project and render
+        run: |
+          pack=$(cd packages/react && npm pack --silent --pack-destination "$RUNNER_TEMP")
+          mkdir -p "$RUNNER_TEMP/app/src"
+          cd "$RUNNER_TEMP/app"
+          echo '{ "name": "app", "private": true, "type": "module" }' > package.json
+          npm install --no-audit --no-fund "$RUNNER_TEMP/$pack" react
+          cat > src/index.tsx <<'EOF'
+          import { Background, Composition, Text, registerRoot } from 'dynamic-motion';
+          const Scene = () => (
+            <>
+              <Background fill="#0f172a" />
+              <Text x={320} y={180} fontSize={48}>installed</Text>
+            </>
+          );
+          registerRoot(() => <Composition id="Hi" component={Scene} width={640} height={360} fps={30} durationInFrames={30} />);
+          EOF
+          export DMOTION_BIN="$GITHUB_WORKSPACE/target/release/dmotion"
+          npx dmotion list src/index.tsx
+          npx dmotion still src/index.tsx --frame 10 -o out/frame.png
+          test -s out/frame.png
 
   test-windows:
     name: Test (Windows)

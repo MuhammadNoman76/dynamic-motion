@@ -388,8 +388,8 @@ pub fn scaffold_react(dir: &Path, name: &str, sdk: Dependency) -> Result<()> {
          ```sh\nnpm install\nnpm run dev        # live preview, reloads as you edit\n\
          npm run render     # export out/video.mp4\n```\n\n\
          Edit `src/Intro.tsx`. Files in `public/` are available through `staticFile('name')`.\n\n\
-         The scripts use the `dmotion` program. If it is not installed yet:\n\n\
-         ```sh\ncargo install --git {REPO_URL} dm-cli\n```\n"
+         The `dmotion` command comes with the `dynamic-motion` package and downloads the \
+         renderer for your platform on first use. Video export needs FFmpeg on your PATH.\n"
     );
     let write = |rel: &str, contents: &str| -> Result<()> {
         let path = dir.join(rel);

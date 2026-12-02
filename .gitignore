@@ -30,3 +30,5 @@ rustc-ice-*.txt
 node_modules
 dist
 dist-test
+# Written by the release workflow just before publishing
+packages/react/bin/checksums.json

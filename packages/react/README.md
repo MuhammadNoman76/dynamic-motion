@@ -34,12 +34,10 @@ npx dmotion dev src/index.tsx                       # live preview with hot relo
 npx dmotion render src/index.tsx -o out/hello.mp4   # export
 ```
 
-The `dmotion` command of this package hands over to the native `dmotion` program, which
-needs to be installed once:
-
-```sh
-cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli
-```
+The `dmotion` command of this package downloads the renderer built for your platform the
+first time it runs (Windows x64, Linux x64, macOS), verifies its checksum and keeps it in
+your user cache. No Rust toolchain is needed. FFmpeg has to be on your `PATH` for video
+export; a locally installed Chrome, Chromium or Edge is used for HTML layers.
 
 - Timing and animation work like in Remotion: `Composition`, `Sequence`, `Series`, `Loop`,
   `useCurrentFrame`, `useVideoConfig`, `interpolate`, `spring`, `Easing`, `TransitionSeries`,

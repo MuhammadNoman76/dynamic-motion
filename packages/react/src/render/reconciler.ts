@@ -29,7 +29,7 @@ const hostConfig = {
   isPrimaryRenderer: true,
   warnsIfNotActing: false,
   rendererPackageName: 'dynamic-motion',
-  rendererVersion: '0.4.0',
+  rendererVersion: '0.5.0',
   extraDevToolsConfig: null,
 
   createInstance(type: string, props: Record<string, unknown>): Instance {

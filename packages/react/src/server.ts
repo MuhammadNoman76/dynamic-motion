@@ -219,15 +219,16 @@ function cleanup(): void {
   for (const file of [outfile, `${outfile}.map`, ...webFiles]) remove(file);
 }
 
-/**
- * Build the browser bundle and its page when the project has web components, and tell
- * the runtime where the page is.
- */
-async function buildWeb(loaded: Runtime): Promise<void> {
-  if (loaded.webComponents().length === 0) return;
-  webVersion++;
-  const base = path.join(outDir, `web-${process.pid}-${webVersion}`);
-  await esbuild.build({
+/** True if a scene contains a layer that the browser page still has to be built for. */
+function needsWebPage(node: any): boolean {
+  if (!node || typeof node !== 'object') return false;
+  if (node.type === 'html' && typeof node.url === 'string' && node.url.startsWith('web:')) return true;
+  if (node.mask && needsWebPage(node.mask.node)) return true;
+  return Array.isArray(node.children) && node.children.some(needsWebPage);
+}
+
+function bundleWeb(base: string): Promise<unknown> {
+  return esbuild.build({
     stdin: {
       contents: [
         `import ${JSON.stringify(entry)};`,
@@ -253,6 +254,25 @@ async function buildWeb(loaded: Runtime): Promise<void> {
     define: { 'process.env.NODE_ENV': mode, global: 'globalThis' },
     loader: loaders,
     plugins: [assetsPlugin(true), resolvePlugin, nodeStubsPlugin],
+  });
+}
+
+/**
+ * Build the browser bundle and its page, and tell the runtime where the page is. This
+ * happens the first time a frame contains a web component, so projects that never use
+ * one need neither the extra build nor `react-dom`.
+ */
+async function buildWeb(): Promise<void> {
+  webVersion++;
+  const base = path.join(outDir, `web-${process.pid}-${webVersion}`);
+  await bundleWeb(base).catch((error) => {
+    if (describe(error).includes('"react-dom')) {
+      throw new Error(
+        'Components rendered by the browser (webComponent, <Lottie>, <Rive>, renderer="browser") ' +
+          'need react-dom. Install it with: npm install react-dom',
+      );
+    }
+    throw error;
   });
   const environment = {
     root: pathToFileURL(path.dirname(entry)).href,
@@ -292,9 +312,9 @@ const reloadPlugin: esbuild.Plugin = {
       try {
         // Starting the watcher rebuilds once without anything having changed.
         if (fs.readFileSync(outfile, 'utf8') === loadedBundle) return;
-        const next = load();
-        await buildWeb(next);
-        runtime = next;
+        // The browser bundle of the previous build is stale; it is rebuilt when a frame
+        // needs it.
+        runtime = load();
         send({ type: 'reload' });
       } catch (error) {
         send({ type: 'buildError', error: describe(error) });
@@ -323,9 +343,7 @@ async function start(): Promise<void> {
   });
   try {
     await context.rebuild();
-    const loaded = load();
-    await buildWeb(loaded);
-    runtime = loaded;
+    runtime = load();
   } catch (error) {
     send({ type: 'fatal', error: describe(error) });
     await context.dispose();
@@ -349,8 +367,16 @@ async function handle(message: Record<string, any>): Promise<Record<string, unkn
     case 'bind':
       runtime.bind(message.key, message.composition, message.props ?? {}, message.meta);
       return {};
-    case 'frame':
-      return { scene: await runtime.frame(message.key, message.frame) };
+    case 'frame': {
+      let scene = await runtime.frame(message.key, message.frame);
+      if (!globals.__DMOTION_ENV__?.webPage && needsWebPage(scene)) {
+        // First frame with a web component: build the page, then evaluate the frame
+        // again so its layers point at it.
+        await buildWeb();
+        scene = await runtime.frame(message.key, message.frame);
+      }
+      return { scene };
+    }
     default:
       throw new Error(`Unknown request type ${JSON.stringify(message.type)}`);
   }

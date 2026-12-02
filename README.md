@@ -95,32 +95,37 @@ Evaluating a React tree takes well under a millisecond per frame, so React proje
 
 ## Install
 
-You need:
+### React projects
 
-- **Rust** 1.85 or newer ([rustup.rs](https://rustup.rs)) to build the `dmotion` program.
+No Rust needed. Start a project, or add the package to an existing one:
+
+```sh
+npx dynamic-motion new my-video --react      # scaffold a React + TypeScript project
+cd my-video && npm install && npm run dev
+
+npm install dynamic-motion react             # or: add it to a project you already have
+```
+
+The package's `dmotion` command downloads the renderer built for your platform the first time you use it (Windows x64, Linux x64, macOS on Apple silicon and Intel), checks it against the checksum shipped in the package, and keeps it in your user cache. Everything else stays the same: `npx dmotion dev src/index.tsx`, `npx dmotion render ...`.
+
+You also need:
+
+- **Node.js** 18 or newer.
 - **FFmpeg** on your `PATH` for video export, video clips and sound. PNG stills and PNG sequences work without it. `DMOTION_FFMPEG` / `DMOTION_FFPROBE` select a specific binary.
-- **Node.js** 18 or newer, for React projects only.
-- **Chrome, Chromium or Edge**, for HTML layers only. Whatever is installed is used; `DMOTION_CHROME` selects a specific one.
+- **Chrome, Chromium or Edge**, for HTML layers and web components only. Whatever is installed is used; `DMOTION_CHROME` selects a specific one.
+
+### Rust and JSON projects, or building from source
+
+The same prebuilt programs are attached to every [release](https://github.com/MuhammadNoman76/dynamic-motion/releases). To build it yourself you need **Rust** 1.85 or newer ([rustup.rs](https://rustup.rs)):
 
 ```sh
 cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli
-```
 
-### Start a project
-
-```sh
-dmotion new my-video --react      # React + TypeScript
-dmotion new my-video              # Rust
+dmotion new my-video              # a Rust video project
 dmotion init intro.json           # a JSON timeline
 ```
 
-The React SDK is the npm package [`dynamic-motion`](https://www.npmjs.com/package/dynamic-motion) (source in [`packages/react`](packages/react)). A scaffolded project already depends on it; to add it to an existing project:
-
-```sh
-npm install dynamic-motion react
-```
-
-A `dmotion` built inside the checkout finds the SDK by itself, so the bundled example runs without `npm install`:
+A `dmotion` built inside a checkout finds the React SDK in [`packages/react`](packages/react) by itself, so the bundled example runs without `npm install`:
 
 ```sh
 cargo run --release -p dm-cli -- dev examples/react/src/index.tsx Showcase
@@ -529,7 +534,6 @@ What Remotion has and Dynamic Motion does not have yet:
 
 ## Roadmap
 
-- [ ] Prebuilt `dmotion` binaries, so `npm install` is all a React project needs
 - [ ] Layout nodes (row/column/stack) so native layers need fewer coordinates
 - [ ] Props editor and timeline GUI in the preview
 - [ ] Web player (WASM build of the renderer)
@@ -576,6 +580,8 @@ cargo fmt --all
 ```
 
 The Rust tests that drive Node.js, the browser or FFmpeg skip themselves when those are not installed.
+
+**Releasing.** Set the same version in `Cargo.toml` and `packages/react/package.json`, merge, then push a tag `v<version>`. The release workflow builds `dmotion` for every platform, attaches the files and their checksums to a GitHub release, and publishes the npm package with those checksums inside (it needs an `NPM_TOKEN` repository secret for that).
 
 ## License
 
