@@ -1,0 +1,4 @@
+# Text files use LF in every checkout, on every system. The npm package is built from the
+# working tree, so on Windows the published files (the agent skill, the `dmotion` launcher)
+# would otherwise carry CRLF line endings.
+* text=auto eol=lf
