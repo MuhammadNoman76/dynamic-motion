@@ -2,6 +2,7 @@
 
 use crate::audio::AudioTrack;
 use crate::ctx::FrameCtx;
+use crate::fonts::GoogleFont;
 use crate::node::Node;
 use anyhow::{Context, Result};
 use dm_core::Color;
@@ -41,7 +42,9 @@ pub struct Composition {
     pub meta: Meta,
     pub description: String,
     pub audio: Vec<AudioTrack>,
+    /// Font files, directories or URLs.
     pub fonts: Vec<PathBuf>,
+    pub google_fonts: Vec<GoogleFont>,
     default_props: Value,
     factory: Factory,
 }
@@ -78,6 +81,7 @@ impl Composition {
             description: String::new(),
             audio: Vec::new(),
             fonts: Vec::new(),
+            google_fonts: Vec::new(),
             default_props: Value::Object(Default::default()),
             factory: Arc::new(move |_, _| Ok(scene.clone())),
         }
@@ -121,6 +125,7 @@ impl Composition {
             description: String::new(),
             audio: Vec::new(),
             fonts: Vec::new(),
+            google_fonts: Vec::new(),
             default_props,
             factory: Arc::new(move |value, _meta| {
                 let props: P = serde_json::from_value(value.clone())
@@ -167,10 +172,45 @@ impl Composition {
         self
     }
 
-    /// Register a font file (TTF/OTF/TTC) used by this composition.
+    /// Register a font file (TTF/OTF/TTC), a directory of fonts or a font URL used by
+    /// this composition.
     pub fn font(mut self, path: impl Into<PathBuf>) -> Self {
         self.fonts.push(path.into());
         self
+    }
+
+    /// Use a Google Fonts family, downloaded on first use and cached:
+    ///
+    /// ```
+    /// use dm_scene::prelude::*;
+    /// let comp = Composition::new("Title", 1920, 1080, 30.0, 90, |ctx| {
+    ///     text("Hello").font("Playfair Display").weight(700).pos(ctx.center())
+    /// })
+    /// .google_font("Playfair Display", &[400, 700]);
+    /// ```
+    pub fn google_font(mut self, family: impl Into<String>, weights: &[u16]) -> Self {
+        self.google_fonts
+            .push(GoogleFont::new(family).weights(weights));
+        self
+    }
+
+    /// A composition whose scene (and metadata) is produced from the input props by
+    /// `factory`. This is the general form behind [`Composition::new`] and
+    /// [`Composition::with_props`], used by bridges to other languages.
+    pub fn from_factory(
+        meta: Meta,
+        default_props: Value,
+        factory: impl Fn(&Value, &mut Meta) -> Result<SceneFn> + Send + Sync + 'static,
+    ) -> Self {
+        Composition {
+            meta,
+            description: String::new(),
+            audio: Vec::new(),
+            fonts: Vec::new(),
+            google_fonts: Vec::new(),
+            default_props,
+            factory: Arc::new(factory),
+        }
     }
 
     pub fn id(&self) -> &str {
@@ -197,6 +237,7 @@ impl Composition {
             scene,
             audio: self.audio.clone(),
             fonts: self.fonts.clone(),
+            google_fonts: self.google_fonts.clone(),
             props,
         })
     }
@@ -223,6 +264,7 @@ pub struct Resolved {
     pub scene: SceneFn,
     pub audio: Vec<AudioTrack>,
     pub fonts: Vec<PathBuf>,
+    pub google_fonts: Vec<GoogleFont>,
     pub props: Value,
 }
 

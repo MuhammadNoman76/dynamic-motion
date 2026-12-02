@@ -25,3 +25,8 @@ rustc-ice-*.txt
 
 # Render output
 /out
+
+# Node / React SDK
+node_modules
+dist
+dist-test

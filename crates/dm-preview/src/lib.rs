@@ -1,7 +1,9 @@
 //! # dm-preview
 //!
 //! A real-time preview player for compositions: background multi-threaded pre-rendering,
-//! frame cache, scrubbing timeline and keyboard transport controls.
+//! frame cache, scrubbing timeline and keyboard transport controls. With a reload source
+//! ([`run_live`]) the player swaps in new versions of the composition while it runs and
+//! stays on the current frame - the basis of `dmotion dev`.
 //!
 //! | Key                | Action                         |
 //! |--------------------|--------------------------------|
@@ -42,6 +44,20 @@ pub struct PreviewOptions {
     /// Where `S` saves snapshots.
     pub snapshot_dir: PathBuf,
     pub asset_root: Option<PathBuf>,
+}
+
+/// Polled a few times per second by [`run_live`]. Returns `None` while nothing changed,
+/// `Some(Ok(_))` with the new version of the composition, or `Some(Err(_))` when the
+/// source changed but is broken (the player keeps showing the last good version and
+/// displays the error).
+pub type Reload = Box<dyn FnMut() -> Option<Result<Resolved>>>;
+
+/// File the playhead is saved to and restored from when `DMOTION_PREVIEW_STATE` is set,
+/// so a restarted preview continues where the previous one was.
+fn state_file() -> Option<PathBuf> {
+    std::env::var_os("DMOTION_PREVIEW_STATE")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
 }
 
 impl Default for PreviewOptions {
@@ -106,112 +122,223 @@ fn to_0rgb(p: &Pixmap) -> Vec<u32> {
         .collect()
 }
 
+/// Everything that belongs to one version of the composition.
+struct Player {
+    comp: Arc<Resolved>,
+    renderer: Arc<Renderer>,
+    cache: Arc<Mutex<FrameCache>>,
+    playhead: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
+    prefetch: Option<std::thread::JoinHandle<()>>,
+    vw: usize,
+    vh: usize,
+    win_w: usize,
+    win_h: usize,
+    duration: u32,
+}
+
+impl Player {
+    fn new(
+        fonts: &Arc<FontSystem>,
+        comp: Resolved,
+        opts: &PreviewOptions,
+        frame: u32,
+        looping: &Arc<AtomicBool>,
+    ) -> Result<Player> {
+        let meta = comp.meta.clone();
+        let scale = opts.scale.unwrap_or_else(|| {
+            (1280.0 / meta.width as f64)
+                .min(720.0 / meta.height as f64)
+                .min(1.0)
+        });
+        let renderer = Arc::new(Renderer::with_fonts(
+            RenderOptions {
+                scale,
+                motion_blur: None,
+                asset_root: opts.asset_root.clone(),
+            },
+            fonts.clone(),
+        ));
+        renderer.prepare(&comp)?;
+        let (vw, vh) = renderer.output_size(&comp);
+        let (vw, vh) = (vw as usize, vh as usize);
+        let duration = meta.duration.max(1);
+        let cap = (CACHE_BUDGET_BYTES / (vw * vh * 4).max(1)).clamp(8, 4000);
+        let cache = Arc::new(Mutex::new(FrameCache {
+            frames: HashMap::new(),
+            order: VecDeque::new(),
+            cap,
+        }));
+        let comp = Arc::new(comp);
+        let playhead = Arc::new(AtomicU32::new(frame.min(duration - 1)));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        // Background pre-renderer: keeps the frames ahead of the playhead warm.
+        let prefetch = {
+            let (cache, comp, renderer, playhead, looping, stop) = (
+                cache.clone(),
+                comp.clone(),
+                renderer.clone(),
+                playhead.clone(),
+                looping.clone(),
+                stop.clone(),
+            );
+            std::thread::spawn(move || {
+                let batch = rayon::current_num_threads().max(2);
+                let ahead = (cap as u32 / 2).clamp(8, 240).min(duration);
+                while !stop.load(Ordering::Relaxed) {
+                    let head = playhead.load(Ordering::Relaxed);
+                    let wanted: Vec<u32> = {
+                        let c = cache.lock();
+                        (0..ahead)
+                            .filter_map(|o| {
+                                let f = head + o;
+                                if f < duration {
+                                    Some(f)
+                                } else if looping.load(Ordering::Relaxed) {
+                                    Some(f % duration)
+                                } else {
+                                    None
+                                }
+                            })
+                            .filter(|f| !c.frames.contains_key(f))
+                            .take(batch)
+                            .collect()
+                    };
+                    if wanted.is_empty() {
+                        std::thread::sleep(Duration::from_millis(8));
+                        continue;
+                    }
+                    let rendered: Vec<(u32, Arc<Vec<u32>>)> = wanted
+                        .par_iter()
+                        .map(|&f| (f, Arc::new(to_0rgb(&renderer.render(&comp, f as f64)))))
+                        .collect();
+                    let mut c = cache.lock();
+                    for (f, b) in rendered {
+                        c.insert(f, b);
+                    }
+                }
+            })
+        };
+        Ok(Player {
+            comp,
+            renderer,
+            cache,
+            playhead,
+            stop,
+            prefetch: Some(prefetch),
+            vw,
+            vh,
+            win_w: vw.max(480),
+            win_h: vh + BAR_H,
+            duration,
+        })
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.prefetch.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn open_window(title: &str, w: usize, h: usize) -> Result<Window> {
+    let mut window =
+        Window::new(title, w, h, WindowOptions::default()).context("cannot open preview window")?;
+    window.set_target_fps(240);
+    Ok(window)
+}
+
 /// Open a preview window and block until it is closed.
 pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Result<()> {
-    let meta = comp.meta.clone();
-    let scale = opts.scale.unwrap_or_else(|| {
-        (1280.0 / meta.width as f64)
-            .min(720.0 / meta.height as f64)
-            .min(1.0)
-    });
-    let renderer = Arc::new(Renderer::with_fonts(
-        RenderOptions {
-            scale,
-            motion_blur: None,
-            asset_root: opts.asset_root.clone(),
-        },
-        fonts.clone(),
-    ));
-    renderer.prepare(&comp)?;
-    let hud = Renderer::with_fonts(RenderOptions::default(), fonts.clone());
-    let (vw, vh) = renderer.output_size(&comp);
-    let (vw, vh) = (vw as usize, vh as usize);
-    let win_w = vw.max(480);
-    let win_h = vh + BAR_H;
-    let duration = meta.duration.max(1);
+    run_live(fonts, comp, opts, None)
+}
 
-    let mut window = Window::new(
-        &format!("Dynamic Motion — {}", meta.id),
-        win_w,
-        win_h,
-        WindowOptions::default(),
-    )
-    .context("cannot open preview window")?;
-    window.set_target_fps(240);
-
-    let cap = (CACHE_BUDGET_BYTES / (vw * vh * 4).max(1)).clamp(8, 4000);
-    let cache = Arc::new(Mutex::new(FrameCache {
-        frames: HashMap::new(),
-        order: VecDeque::new(),
-        cap,
-    }));
-    let comp = Arc::new(comp);
-    let playhead = Arc::new(AtomicU32::new(opts.start_frame.min(duration - 1)));
+/// Like [`run`], and swap in new versions of the composition as `reload` delivers them.
+/// The playhead, play state and (when the size is unchanged) the window are kept.
+pub fn run_live(
+    fonts: Arc<FontSystem>,
+    comp: Resolved,
+    opts: PreviewOptions,
+    mut reload: Option<Reload>,
+) -> Result<()> {
+    let state = state_file();
+    let start = state
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(opts.start_frame);
     let looping = Arc::new(AtomicBool::new(opts.looping));
-    let stop = Arc::new(AtomicBool::new(false));
+    let mut player = Player::new(&fonts, comp, &opts, start, &looping)?;
+    let hud = Renderer::with_fonts(RenderOptions::default(), fonts.clone());
+    let title = |p: &Player| format!("Dynamic Motion — {}", p.comp.meta.id);
+    let mut window = open_window(&title(&player), player.win_w, player.win_h)?;
 
-    // Background pre-renderer: keeps the frames ahead of the playhead warm.
-    let prefetch = {
-        let (cache, comp, renderer, playhead, looping, stop) = (
-            cache.clone(),
-            comp.clone(),
-            renderer.clone(),
-            playhead.clone(),
-            looping.clone(),
-            stop.clone(),
-        );
-        std::thread::spawn(move || {
-            let batch = rayon::current_num_threads().max(2);
-            let ahead = (cap as u32 / 2).clamp(8, 240).min(duration);
-            while !stop.load(Ordering::Relaxed) {
-                let head = playhead.load(Ordering::Relaxed);
-                let wanted: Vec<u32> = {
-                    let c = cache.lock();
-                    (0..ahead)
-                        .filter_map(|o| {
-                            let f = head + o;
-                            if f < duration {
-                                Some(f)
-                            } else if looping.load(Ordering::Relaxed) {
-                                Some(f % duration)
-                            } else {
-                                None
-                            }
-                        })
-                        .filter(|f| !c.frames.contains_key(f))
-                        .take(batch)
-                        .collect()
-                };
-                if wanted.is_empty() {
-                    std::thread::sleep(Duration::from_millis(8));
-                    continue;
-                }
-                let rendered: Vec<(u32, Arc<Vec<u32>>)> = wanted
-                    .par_iter()
-                    .map(|&f| (f, Arc::new(to_0rgb(&renderer.render(&comp, f as f64)))))
-                    .collect();
-                let mut c = cache.lock();
-                for (f, b) in rendered {
-                    c.insert(f, b);
-                }
-            }
-        })
-    };
-
-    let mut frame = playhead.load(Ordering::Relaxed);
+    let mut frame = player.playhead.load(Ordering::Relaxed);
     let mut playing = opts.autoplay;
     let mut last = Instant::now();
     let mut acc = 0.0f64;
-    let mut buffer = vec![0u32; win_w * win_h];
+    let mut buffer = vec![0u32; player.win_w * player.win_h];
     let mut hud_cache: Option<(String, Arc<Vec<u32>>, usize, usize)> = None;
     let mut fps_meter = (Instant::now(), 0u32, 0.0f64);
     let mut status = String::new();
     let mut status_until = Instant::now();
+    let mut last_poll = Instant::now();
+    let mut saved_frame = (u32::MAX, Instant::now());
 
     while window.is_open() && !window.is_key_down(Key::Escape) {
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f64();
         last = now;
+
+        // Hot reload.
+        if now.duration_since(last_poll) >= Duration::from_millis(120) {
+            last_poll = now;
+            match reload.as_mut().and_then(|r| r()) {
+                Some(Ok(next)) => match Player::new(&fonts, next, &opts, frame, &looping) {
+                    Ok(p) => {
+                        let resized = (p.win_w, p.win_h) != (player.win_w, player.win_h);
+                        player = p;
+                        frame = frame.min(player.duration - 1);
+                        if resized {
+                            window = open_window(&title(&player), player.win_w, player.win_h)?;
+                            buffer = vec![0u32; player.win_w * player.win_h];
+                            hud_cache = None;
+                        } else {
+                            window.set_title(&title(&player));
+                        }
+                        status = "reloaded".into();
+                        status_until = now + Duration::from_secs(2);
+                    }
+                    Err(e) => {
+                        eprintln!("error: {e:#}");
+                        status = format!("error: {e:#}");
+                        status_until = now + Duration::from_secs(30);
+                    }
+                },
+                Some(Err(e)) => {
+                    eprintln!("error: {e:#}");
+                    status = format!("error: {}", first_line(&format!("{e:#}")));
+                    status_until = now + Duration::from_secs(30);
+                }
+                None => {}
+            }
+            if let Some(problem) = player.renderer.take_error() {
+                status = format!("error: {}", first_line(&problem));
+                status_until = now + Duration::from_secs(30);
+            }
+        }
+        let (vw, vh, win_w, win_h, duration) = (
+            player.vw,
+            player.vh,
+            player.win_w,
+            player.win_h,
+            player.duration,
+        );
+        let meta = &player.comp.meta;
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let step = if shift { 10 } else { 1 };
 
@@ -252,7 +379,7 @@ pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Resu
                 .snapshot_dir
                 .join(format!("{}-{:05}.png", meta.id, frame));
             let _ = std::fs::create_dir_all(&opts.snapshot_dir);
-            status = match full.render(&comp, frame as f64).save_png(&path) {
+            status = match full.render(&player.comp, frame as f64).save_png(&path) {
                 Ok(()) => format!("saved {}", path.display()),
                 Err(e) => format!("save failed: {e}"),
             };
@@ -283,14 +410,20 @@ pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Resu
             }
             frame = next as u32;
         }
-        playhead.store(frame, Ordering::Relaxed);
+        player.playhead.store(frame, Ordering::Relaxed);
+        if let Some(file) = &state {
+            if saved_frame.0 != frame && saved_frame.1.elapsed() >= Duration::from_millis(250) {
+                let _ = std::fs::write(file, frame.to_string());
+                saved_frame = (frame, Instant::now());
+            }
+        }
 
-        let cached = cache.lock().get(frame);
+        let cached = player.cache.lock().get(frame);
         let img = match cached {
             Some(b) => b,
             None => {
-                let b = Arc::new(to_0rgb(&renderer.render(&comp, frame as f64)));
-                cache.lock().insert(frame, b.clone());
+                let b = Arc::new(to_0rgb(&player.renderer.render(&player.comp, frame as f64)));
+                player.cache.lock().insert(frame, b.clone());
                 b
             }
         };
@@ -304,7 +437,7 @@ pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Resu
         }
 
         // Timeline bar.
-        let cached_frames: Vec<u32> = cache.lock().frames.keys().copied().collect();
+        let cached_frames: Vec<u32> = player.cache.lock().frames.keys().copied().collect();
         draw_bar(
             &mut buffer,
             win_w,
@@ -342,10 +475,11 @@ pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Resu
         }
         if hud_cache.as_ref().map(|h| &h.0) != Some(&label) {
             let hw = win_w.min(1600);
+            let failed = now < status_until && status.starts_with("error");
             let node = text(label.clone())
                 .font_size(15.0)
                 .font("Segoe UI")
-                .fill(Color::hex("#e5e7eb"))
+                .fill(Color::hex(if failed { "#fca5a5" } else { "#e5e7eb" }))
                 .align(TextAlign::Left)
                 .at(12.0, 22.0);
             let p = hud.render_node(&node, hw as u32, 30, Color::TRANSPARENT, meta.fps);
@@ -359,10 +493,15 @@ pub fn run(fonts: Arc<FontSystem>, comp: Resolved, opts: PreviewOptions) -> Resu
             .update_with_buffer(&buffer, win_w, win_h)
             .context("preview window update failed")?;
     }
-
-    stop.store(true, Ordering::Relaxed);
-    let _ = prefetch.join();
+    if let Some(file) = &state {
+        let _ = std::fs::write(file, frame.to_string());
+    }
     Ok(())
+}
+
+fn first_line(s: &str) -> String {
+    let line = s.lines().next().unwrap_or_default();
+    line.chars().take(160).collect()
 }
 
 fn alpha_only(p: &Pixmap) -> Vec<u32> {

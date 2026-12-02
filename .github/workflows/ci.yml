@@ -7,6 +7,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Hosted runners cannot use the browser sandbox; HTML layers still run headless.
+  DMOTION_CHROME_NO_SANDBOX: "1"
 
 jobs:
   lint-and-test:
@@ -28,22 +30,44 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: System packages (FFmpeg, fonts, windowing headers)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core pkg-config libwayland-dev libxkbcommon-dev
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-noto-color-emoji pkg-config libwayland-dev libxkbcommon-dev
+
+      # The React SDK is built first: the Rust tests drive it end to end.
+      - name: React SDK - install
+        working-directory: packages/react
+        run: npm ci --no-audit --no-fund
+      - name: React SDK - type check
+        working-directory: packages/react
+        run: npm run typecheck
+      - name: React SDK - test
+        working-directory: packages/react
+        run: npm test
+      - name: React SDK - build
+        working-directory: packages/react
+        run: npm run build
+
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-      - name: Render the bundled JSON projects
+      - name: Render the bundled projects (JSON, HTML layers, React)
         run: |
           cargo build --release -p dm-cli
           for p in examples/projects/*.json; do
             ./target/release/dmotion render "$p" -o "out/$(basename "$p" .json).mp4" --quiet --frames 0-29
           done
+          ./target/release/dmotion list examples/react/src/index.tsx
+          ./target/release/dmotion render examples/react/src/index.tsx Hello -o out/react-hello.mp4 --quiet --frames 0-59
+          # Frames 250-279 are in the scene with the HTML layer.
+          ./target/release/dmotion render examples/react/src/index.tsx Showcase -o out/react-showcase.mp4 --quiet --frames 250-279
           ls -la out
 
   test-windows:
@@ -63,5 +87,14 @@ jobs:
           git log -1 --format='%H %s'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: React SDK - install, test, build
+        working-directory: packages/react
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
       - name: Test
         run: cargo test --workspace

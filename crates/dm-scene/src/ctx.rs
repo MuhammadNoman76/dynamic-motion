@@ -1,7 +1,7 @@
 //! The per-frame context and time-shifting containers (sequences, series, loops).
 
-use crate::media::video;
-use crate::node::Node;
+use crate::media::{audio, html, html_url, video};
+use crate::node::{Content, Node};
 use crate::paint::Paint;
 use crate::shape::rect;
 use crate::transitions::TransitionSeries;
@@ -114,8 +114,63 @@ impl FrameCtx {
     }
 
     /// A video clip starting `start` seconds into the source at `rate` playback speed.
+    /// The clip's own soundtrack is part of the export; silence it with [`Node::muted`].
     pub fn video_from(&self, path: impl Into<PathBuf>, start: f64, rate: f64) -> Node {
-        video(path, start + self.time().max(0.0) * rate)
+        let mut n = video(path, start + self.time().max(0.0) * rate);
+        if let Content::Video(v) = &mut n.content {
+            v.playback_rate = rate;
+        }
+        n
+    }
+
+    /// A sound that plays in sync with this scope, from the beginning of the source.
+    /// Chain [`Node::volume`] with a per-frame value for fades and ducking:
+    ///
+    /// ```
+    /// use dm_scene::prelude::*;
+    /// let ctx = FrameCtx::new(15.0, 30.0, 1920.0, 1080.0, 300.0);
+    /// let music = ctx.audio("music.mp3").volume(ctx.interpolate(&[0.0, 30.0], &[0.0, 1.0]));
+    /// ```
+    pub fn audio(&self, src: impl Into<PathBuf>) -> Node {
+        self.audio_from(src, 0.0, 1.0)
+    }
+
+    /// A sound starting `start` seconds into the source at `rate` playback speed.
+    pub fn audio_from(&self, src: impl Into<PathBuf>, start: f64, rate: f64) -> Node {
+        let mut n = audio(src, start + self.time().max(0.0) * rate);
+        if let Content::Audio(a) = &mut n.content {
+            a.playback_rate = rate;
+        }
+        n
+    }
+
+    /// A full-frame HTML layer: real CSS layout, web fonts, SVG, emoji, anything a browser
+    /// draws. The page's clock follows this scope, so CSS animations start when the scope
+    /// starts and scrub with the timeline.
+    ///
+    /// ```
+    /// use dm_scene::prelude::*;
+    /// let ctx = FrameCtx::new(0.0, 30.0, 1920.0, 1080.0, 90.0);
+    /// let card = ctx
+    ///     .html("<div class='card'>Hello</div>")
+    ///     .css(".card { display: grid; place-items: center; height: 100%; font: 700 96px system-ui }");
+    /// ```
+    pub fn html(&self, markup: impl AsRef<str>) -> Node {
+        self.html_layer(html(markup, self.width, self.height))
+    }
+
+    /// A full-frame HTML layer showing a local `.html` file or a URL.
+    pub fn html_url(&self, src: impl Into<PathBuf>) -> Node {
+        self.html_layer(html_url(src, self.width, self.height))
+    }
+
+    fn html_layer(&self, mut n: Node) -> Node {
+        if let Content::Html(h) = &mut n.content {
+            h.frame = self.frame;
+            h.fps = self.fps;
+            h.duration = self.duration;
+        }
+        n.pos(self.center())
     }
 
     /// Show `f` only during `[from, from + duration)`, with time shifted so it starts at 0.

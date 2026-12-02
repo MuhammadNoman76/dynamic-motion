@@ -97,16 +97,22 @@ pub struct ImageCache {
 }
 
 impl ImageCache {
-    pub fn get(&self, src: &ImageSource, root: Option<&Path>) -> Option<Arc<MipImage>> {
+    /// The decoded image for `src`. `locate` turns a file source into a local path
+    /// (resolving relative paths and downloading URLs); it only runs on a cache miss.
+    pub fn get(
+        &self,
+        src: &ImageSource,
+        locate: impl FnOnce(&Path) -> Option<PathBuf>,
+    ) -> Option<Arc<MipImage>> {
         let key = match src {
-            ImageSource::File(p) => Key::File(crate::resolve_path(p, root)),
+            ImageSource::File(p) => Key::File(p.clone()),
             ImageSource::Pixels(px) => Key::Ptr(Arc::as_ptr(px) as usize),
         };
         if let Some(v) = self.map.read().get(&key) {
             return v.clone();
         }
-        let loaded = match (src, &key) {
-            (_, Key::File(path)) => match load_file(path) {
+        let loaded = match src {
+            ImageSource::File(p) => locate(p).and_then(|path| match load_file(&path) {
                 Ok(p) => Some(Arc::new(MipImage::new(p))),
                 Err(e) => {
                     if self.warned.write().insert(path.clone()) {
@@ -114,13 +120,12 @@ impl ImageCache {
                     }
                     None
                 }
-            },
-            (ImageSource::Pixels(px), _) => {
+            }),
+            ImageSource::Pixels(px) => {
                 self.keep_alive.write().push(px.clone());
                 pixmap_from_rgba(px.width, px.height, px.rgba.clone())
                     .map(|p| Arc::new(MipImage::new(p)))
             }
-            _ => None,
         };
         self.map.write().insert(key, loaded.clone());
         loaded

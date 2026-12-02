@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::JoinHandle;
 
 pub fn ffmpeg_bin() -> String {
-    std::env::var("DMOTION_FFMPEG").unwrap_or_else(|_| "ffmpeg".into())
+    dm_assets::ffmpeg_bin()
 }
 
 /// True if an `ffmpeg` binary can be executed.

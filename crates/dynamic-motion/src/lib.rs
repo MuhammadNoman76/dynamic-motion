@@ -4,7 +4,8 @@
 //!
 //! A video is a [`Composition`](scene::Composition): a pure function from a frame to a scene
 //! description. Dynamic Motion renders those scenes with a native multi-threaded rasterizer
-//! (no headless browser) and streams them into FFmpeg.
+//! and streams them into FFmpeg. A browser is only involved for the layers you ask it
+//! for ([`FrameCtx::html`](scene::FrameCtx::html)); everything else stays native.
 //!
 //! ```no_run
 //! use dynamic_motion::prelude::*;
@@ -34,6 +35,8 @@ pub mod project;
 pub mod templates;
 
 pub use app::App;
+pub use dm_assets as assets;
+pub use dm_audio as audio;
 pub use dm_core as core;
 pub use dm_export as export;
 #[cfg(feature = "preview")]
@@ -44,6 +47,7 @@ pub use dm_scene as scene;
 /// Everything needed to author videos.
 pub mod prelude {
     pub use crate::App;
+    pub use dm_audio::AudioData;
     pub use dm_export::Codec;
     pub use dm_render::MotionBlur;
     pub use dm_scene::prelude::*;

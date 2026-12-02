@@ -6,12 +6,16 @@ use dm_core::Color;
 use dm_export::{Codec, ExportOptions};
 use dm_render::fonts::FontSystem;
 use dm_render::{MotionBlur, RenderOptions, Renderer};
-use dm_scene::{Composition, Resolved};
+use dm_scene::{Composition, GoogleFont, Resolved};
 use indicatif::{ProgressBar, ProgressStyle};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// Delivers new versions of the compositions while the preview runs: `None` while
+/// nothing changed, `Some(Err(_))` when the source changed but is broken.
+type LiveSource = Box<dyn FnMut() -> Option<Result<Vec<Composition>>>>;
 
 /// A registry of compositions with a full CLI (`list`, `preview`, `render`, `still`,
 /// `bench`, `fonts`).
@@ -19,8 +23,11 @@ use std::time::Instant;
 pub struct App {
     compositions: Vec<Composition>,
     fonts: Vec<PathBuf>,
+    google_fonts: Vec<GoogleFont>,
     asset_root: Option<PathBuf>,
     name: Option<String>,
+    live: Option<LiveSource>,
+    checks: Vec<Box<dyn Fn() -> Option<String>>>,
 }
 
 #[derive(Parser)]
@@ -39,6 +46,7 @@ enum Cmd {
     /// List compositions.
     List,
     /// Open the real-time preview player (default when no command is given).
+    #[command(alias = "dev")]
     Preview(PreviewArgs),
     /// Render a video file.
     Render(RenderArgs),
@@ -153,9 +161,40 @@ impl App {
         self
     }
 
-    /// Register a font file or directory available to all compositions.
+    /// Register several compositions.
+    pub fn compositions_from(mut self, list: impl IntoIterator<Item = Composition>) -> Self {
+        self.compositions.extend(list);
+        self
+    }
+
+    /// Register a font file, directory or URL available to all compositions.
     pub fn font(mut self, path: impl Into<PathBuf>) -> Self {
         self.fonts.push(path.into());
+        self
+    }
+
+    /// Make a Google Fonts family available to all compositions. It is downloaded on
+    /// first use and cached, so later runs work offline.
+    pub fn google_font(mut self, family: impl Into<String>, weights: &[u16]) -> Self {
+        self.google_fonts
+            .push(GoogleFont::new(family).weights(weights));
+        self
+    }
+
+    /// Hot reload: `source` is polled while the preview runs and hands over new versions
+    /// of the compositions when the project changed.
+    pub fn live(
+        mut self,
+        source: impl FnMut() -> Option<Result<Vec<Composition>>> + 'static,
+    ) -> Self {
+        self.live = Some(Box::new(source));
+        self
+    }
+
+    /// Add a check that runs after every render; returning a message turns the render
+    /// into an error. Used by bridges whose frames can fail outside the renderer.
+    pub fn check(mut self, check: impl Fn() -> Option<String> + 'static) -> Self {
+        self.checks.push(Box::new(check));
         self
     }
 
@@ -185,11 +224,16 @@ impl App {
     }
 
     /// Run with explicit arguments (the first one is the program name).
-    pub fn run_with_args<I, S>(self, args: I) -> Result<()>
+    pub fn run_with_args<I, S>(mut self, args: I) -> Result<()>
     where
         I: IntoIterator<Item = S>,
         S: Into<std::ffi::OsString> + Clone,
     {
+        // Leave no helper processes behind when interrupted.
+        let _ = ctrlc::set_handler(|| {
+            dm_render::shutdown();
+            std::process::exit(130);
+        });
         let mut cmd = <Cli as clap::CommandFactory>::command();
         if let Some(n) = &self.name {
             cmd = cmd.name(n.clone()).bin_name(n.clone());
@@ -197,7 +241,7 @@ impl App {
         let matches = cmd.try_get_matches_from(args).unwrap_or_else(|e| e.exit());
         let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches)
             .map_err(|e| anyhow!(e.to_string()))?;
-        match cli.cmd {
+        let result = match cli.cmd {
             Some(Cmd::List) => self.list(),
             Some(Cmd::Render(a)) => self.render(a),
             Some(Cmd::Still(a)) => self.still(a),
@@ -211,17 +255,29 @@ impl App {
                     self.list()
                 }
             }
-        }
+        };
+        dm_render::shutdown();
+        result
+    }
+
+    /// The first problem reported by a registered check.
+    fn problem(&self) -> Option<String> {
+        self.checks.iter().find_map(|c| c())
     }
 
     fn font_system(&self) -> Result<Arc<FontSystem>> {
         let fonts = Arc::new(FontSystem::new());
         for f in &self.fonts {
-            let p = dm_render::resolve_path(f, self.asset_root.as_deref());
+            let p = dm_assets::locate(f, self.asset_root.as_deref())?;
             if p.is_dir() {
                 fonts.load_dir(&p);
             } else {
                 fonts.load_file(&p)?;
+            }
+        }
+        for g in &self.google_fonts {
+            for file in dm_assets::google_font(&g.family, &g.weights, g.italic)? {
+                fonts.load_file(&file)?;
             }
         }
         Ok(fonts)
@@ -384,17 +440,30 @@ impl App {
             );
             pb
         };
-        let stats = dm_export::export(&renderer, &comp, &opts, |p| pb.set_position(p.done as u64))?;
+        let stats = dm_export::export(&renderer, &comp, &opts, |p| pb.set_position(p.done as u64));
         pb.finish_and_clear();
+        let stats = stats?;
+        if let Some(problem) = self.problem() {
+            // The file exists but some frames show an error instead of the scene.
+            if stats.output.is_file() {
+                let _ = std::fs::remove_file(&stats.output);
+            }
+            bail!("{problem}");
+        }
         if !a.quiet {
             let size = std::fs::metadata(&stats.output)
                 .map(|m| format!(" · {}", human_bytes(m.len())))
                 .unwrap_or_default();
             eprintln!(
-                "✓ {} frames in {:.2}s ({:.1} fps){size} → {}",
+                "✓ {} frames in {:.2}s ({:.1} fps){size}{} → {}",
                 stats.frames,
                 stats.elapsed.as_secs_f64(),
                 stats.fps(),
+                if stats.has_audio {
+                    " · with sound"
+                } else {
+                    ""
+                },
                 stats.output.display()
             );
         }
@@ -415,6 +484,10 @@ impl App {
         });
         let t = Instant::now();
         dm_export::render_still(&renderer, &comp, frame as f64, &out)?;
+        if let Some(problem) = renderer.take_error().or_else(|| self.problem()) {
+            let _ = std::fs::remove_file(&out);
+            bail!("{problem}");
+        }
         eprintln!(
             "✓ frame {frame} in {:.0} ms → {}",
             t.elapsed().as_secs_f64() * 1000.0,
@@ -456,6 +529,9 @@ impl App {
             }
         });
         let secs = t.elapsed().as_secs_f64();
+        if let Some(problem) = renderer.take_error().or_else(|| self.problem()) {
+            bail!("{problem}");
+        }
         println!(
             "{} · {w}×{h} · {n} frames on {threads} threads: {:.2}s → {:.1} fps ({:.1} ms/frame/thread)",
             comp.meta.id,
@@ -467,14 +543,35 @@ impl App {
     }
 
     #[cfg(feature = "preview")]
-    fn preview(&self, a: PreviewArgs) -> Result<()> {
+    fn preview(&mut self, a: PreviewArgs) -> Result<()> {
         let comp = self.resolve(&a.common, false)?;
         let fonts = self.font_system()?;
+        let live = self.live.take();
         eprintln!(
-            "Previewing {} - Space: play/pause · ←/→: step · Shift: ×10 · L: loop · S: snapshot · Esc: quit",
-            comp.meta.id
+            "Previewing {}{} - Space: play/pause · ←/→: step · Shift: ×10 · L: loop · S: snapshot · Esc: quit",
+            comp.meta.id,
+            if live.is_some() {
+                " (reloads when files change)"
+            } else {
+                ""
+            }
         );
-        dm_preview::run(
+        // On reload keep showing the same composition, with the same props.
+        let reload = live.map(|mut live| {
+            let id = comp.meta.id.clone();
+            let props = a.common.props.clone();
+            Box::new(move || {
+                let comps = match live()? {
+                    Ok(c) => c,
+                    Err(e) => return Some(Err(e)),
+                };
+                let Some(next) = comps.iter().find(|c| c.id() == id).or(comps.first()) else {
+                    return Some(Err(anyhow!("the project has no compositions any more")));
+                };
+                Some(parse_props(props.as_deref()).and_then(|p| next.resolve(p.as_ref())))
+            }) as dm_preview::Reload
+        });
+        dm_preview::run_live(
             fonts,
             comp,
             dm_preview::PreviewOptions {
@@ -484,11 +581,12 @@ impl App {
                 asset_root: self.asset_root.clone(),
                 ..Default::default()
             },
+            reload,
         )
     }
 
     #[cfg(not(feature = "preview"))]
-    fn preview(&self, _a: PreviewArgs) -> Result<()> {
+    fn preview(&mut self, _a: PreviewArgs) -> Result<()> {
         bail!("this build has no preview window (enable the `preview` feature)")
     }
 }

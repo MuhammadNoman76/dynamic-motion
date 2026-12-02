@@ -7,12 +7,16 @@
 //! Features: anti-aliased vector shapes, gradients, trim paths, real text shaping with
 //! font fallback, images with mip-mapping, frame-accurate video via FFmpeg, gaussian
 //! blur, drop shadows, glows, color grading, track mattes, blend modes, resolution
-//! scaling and true sub-frame motion blur.
+//! scaling and true sub-frame motion blur. Images, videos and fonts can be URLs (cached
+//! downloads), fonts can come from Google Fonts, and HTML layers are captured from a
+//! locally installed browser and composited like any other layer.
 
 mod convert;
 pub mod effects;
 mod fastfill;
 pub mod fonts;
+#[cfg(feature = "html")]
+mod html;
 pub mod images;
 mod raster;
 pub mod text_layout;
@@ -70,8 +74,12 @@ impl Default for RenderOptions {
     }
 }
 
-/// Resolve a possibly relative asset path against an asset root.
+/// Resolve a possibly relative asset path against an asset root. URLs are left alone;
+/// use [`Renderer::asset`] to get a local file for those.
 pub fn resolve_path(p: &Path, root: Option<&Path>) -> PathBuf {
+    if dm_assets::path_is_url(p) {
+        return p.to_path_buf();
+    }
     match root {
         Some(r) if p.is_relative() => r.join(p),
         _ => p.to_path_buf(),
@@ -86,6 +94,12 @@ pub struct Renderer {
     images: ImageCache,
     videos: VideoCache,
     layouts: Mutex<HashMap<u64, Arc<TextLayout>>>,
+    /// Remote sources that were already downloaded (or failed to).
+    assets: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
+    #[cfg(feature = "html")]
+    html: html::HtmlCache,
+    /// The first problem that made a frame incomplete.
+    error: Mutex<Option<String>>,
 }
 
 impl Renderer {
@@ -102,21 +116,69 @@ impl Renderer {
             images: ImageCache::default(),
             videos: VideoCache::default(),
             layouts: Mutex::new(HashMap::new()),
+            assets: Mutex::new(HashMap::new()),
+            #[cfg(feature = "html")]
+            html: html::HtmlCache::default(),
+            error: Mutex::new(None),
         }
+    }
+
+    /// The local file for an asset source: relative paths are joined onto the asset root
+    /// and URLs are downloaded once into the cache. `None` when a download failed.
+    pub fn asset(&self, src: &Path) -> Option<PathBuf> {
+        let root = self.options.asset_root.as_deref();
+        if !dm_assets::path_is_url(src) {
+            return Some(resolve_path(src, root));
+        }
+        if let Some(found) = self.assets.lock().get(src) {
+            return found.clone();
+        }
+        let found = match dm_assets::locate(src, root) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                self.fail(format!("{e:#}"));
+                None
+            }
+        };
+        self.assets.lock().insert(src.to_path_buf(), found.clone());
+        found
+    }
+
+    /// Record a problem that left a frame incomplete (a failed download, a browser that
+    /// could not be started). The first one is kept and reported once.
+    pub fn fail(&self, message: String) {
+        let mut slot = self.error.lock();
+        if slot.is_none() {
+            eprintln!("error: {message}");
+            *slot = Some(message);
+        }
+    }
+
+    /// Take the first problem that left a frame incomplete since the last call. Exports
+    /// check this so a video with a missing layer is an error instead of a surprise.
+    pub fn take_error(&self) -> Option<String> {
+        self.error.lock().take()
     }
 
     pub fn fonts(&self) -> &Arc<FontSystem> {
         &self.fonts
     }
 
-    /// Load the fonts a composition asks for.
+    /// Load the fonts a composition asks for: files, directories, URLs and Google Fonts.
     pub fn prepare(&self, comp: &Resolved) -> anyhow::Result<()> {
         for f in &comp.fonts {
-            let p = resolve_path(f, self.options.asset_root.as_deref());
+            let Some(p) = self.asset(f) else {
+                anyhow::bail!("cannot load font {}", f.display());
+            };
             if p.is_dir() {
                 self.fonts.load_dir(&p);
             } else {
                 self.fonts.load_file(&p)?;
+            }
+        }
+        for g in &comp.google_fonts {
+            for file in dm_assets::google_font(&g.family, &g.weights, g.italic)? {
+                self.fonts.load_file(&file)?;
             }
         }
         Ok(())
@@ -244,4 +306,11 @@ pub fn to_straight_rgba(p: &Pixmap) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Stop helper processes shared by all renderers (the browser behind HTML layers). Call
+/// it once before the program exits.
+pub fn shutdown() {
+    #[cfg(feature = "html")]
+    dm_html::shutdown();
 }

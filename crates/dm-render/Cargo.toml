@@ -11,6 +11,8 @@ authors.workspace = true
 [dependencies]
 dm-core.workspace = true
 dm-scene.workspace = true
+dm-assets.workspace = true
+dm-html = { workspace = true, optional = true }
 tiny-skia.workspace = true
 kurbo.workspace = true
 fontdb.workspace = true
@@ -19,3 +21,8 @@ image.workspace = true
 parking_lot.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
+
+[features]
+default = ["html"]
+# HTML layers rendered through a locally installed Chrome, Chromium or Edge.
+html = ["dep:dm-html"]

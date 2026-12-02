@@ -1,0 +1,15 @@
+[package]
+name = "dm-audio"
+description = "Audio decoding, mixing with per-frame gain, and waveform/spectrum analysis for Dynamic Motion."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-scene.workspace = true
+dm-assets.workspace = true
+anyhow.workspace = true
+parking_lot.workspace = true

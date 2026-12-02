@@ -11,7 +11,9 @@ authors.workspace = true
 [dependencies]
 dm-core.workspace = true
 dm-scene.workspace = true
+dm-audio.workspace = true
 dm-render.workspace = true
+dm-assets.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 
