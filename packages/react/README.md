@@ -51,5 +51,8 @@ export; a locally installed Chrome, Chromium or Edge is used for HTML layers.
   `@rive-app/canvas` or `three`), and so are `<Captions>` with SRT, WebVTT and Whisper
   transcript import.
 - `renderFrame(Component, { frame })` returns the scene tree of a frame for tests.
+- An agent skill is included: `npx dmotion skill install` copies it to
+  `.claude/skills/dynamic-motion`, so coding agents know how to make videos with this
+  package.
 
 Full documentation: <https://github.com/MuhammadNoman76/dynamic-motion#react>

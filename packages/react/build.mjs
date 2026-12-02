@@ -52,6 +52,11 @@ if (testing) {
     target: 'node18',
     external: ['esbuild'],
   });
+  // The agent skill lives at the repository root; the package ships a copy.
+  fs.rmSync(path.join(here, 'skills'), { recursive: true, force: true });
+  fs.cpSync(path.join(here, '..', '..', 'skills', 'dynamic-motion'), path.join(here, 'skills', 'dynamic-motion'), {
+    recursive: true,
+  });
   const tsc = path.join(here, 'node_modules', 'typescript', 'bin', 'tsc');
   execFileSync(process.execPath, [tsc, '-p', 'tsconfig.build.json'], { cwd: here, stdio: 'inherit' });
 }

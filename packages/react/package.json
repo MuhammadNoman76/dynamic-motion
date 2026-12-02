@@ -29,6 +29,7 @@
   "files": [
     "dist",
     "bin",
+    "skills",
     "assets.d.ts",
     "README.md"
   ],
@@ -79,5 +80,14 @@
     "@rive-app/canvas": {
       "optional": true
     }
-  }
+  },
+  "keywords": [
+    "video",
+    "react",
+    "animation",
+    "motion-graphics",
+    "remotion",
+    "ffmpeg",
+    "agent-skill"
+  ]
 }

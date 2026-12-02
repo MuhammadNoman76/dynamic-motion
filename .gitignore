@@ -32,3 +32,5 @@ dist
 dist-test
 # Written by the release workflow just before publishing
 packages/react/bin/checksums.json
+# A copy of skills/ made when the package is built
+packages/react/skills

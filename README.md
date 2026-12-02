@@ -61,6 +61,7 @@ fn main() {
 | **HTML layers** | `<Html>` (or `ctx.html(...)`, or a JSON `html` layer) puts real web content in the video: flexbox, grid, web fonts, emoji, right-to-left text, SVG. It is composited like any other layer, and CSS animations follow the timeline frame by frame. Only that layer uses the browser. |
 | **Any React library** | `webComponent()` renders a component with react-dom in a real browser, as a layer or as the whole composition (`renderer="browser"`). Ready-made `<Lottie>`, `<Rive>` and `<ThreeCanvas>`, all driven by the frame. |
 | **Captions** | `<Captions>` with word highlighting, SRT and WebVTT import, and converters for Whisper transcripts. |
+| **Agent skill** | A skill that teaches coding agents (Claude Code and others that read `SKILL.md`) to make videos with it: `npx dmotion skill install`. |
 | **Fast native renderer** | Anti-aliased vector rasterizer on all CPU cores, with fixed-point gradient shading, reduced-resolution blurs and ordered dithering. |
 | **Sound that follows the picture** | Video clips bring their own soundtrack. Sounds live in the scene like pictures do, so sequences, loops and speed changes apply to them. Volume is a function of the frame. |
 | **Hot reload** | `dmotion dev` reloads React and JSON projects as you save, and rebuilds and restarts Rust projects, keeping the playhead where it was. |
@@ -327,6 +328,20 @@ import captions from './talk.captions.json';
 
 ---
 
+## For AI agents: the skill
+
+The package ships an agent skill: a folder with a `SKILL.md` that tells a coding agent how to set up a project, which rules avoid the common mistakes, the API, tested recipes, and how to check its own work by rendering stills. Install it where your agent looks for skills:
+
+```sh
+npx dmotion skill install             # ./.claude/skills/dynamic-motion (this project)
+npx dmotion skill install --global    # ~/.claude/skills/dynamic-motion (all projects)
+npx dmotion skill install --dir DIR   # DIR/dynamic-motion, for other agents
+```
+
+After that, asking the agent for "a 10 second intro video for my product" is enough for it to pick the skill up. The source is in [`skills/dynamic-motion`](skills/dynamic-motion), in the standard layout, so tools that install skills from a GitHub repository can use it too. Every example in the skill is rendered in CI (`node skills/check-examples.mjs`), so what it teaches keeps working.
+
+---
+
 ## Sound
 
 ```tsx
@@ -560,6 +575,8 @@ crates/
   dm-cli          the `dmotion` binary, including `dev` and `transcribe`
 packages/
   react           the `dynamic-motion` npm package: components, hooks, the React renderer, the worker
+skills/
+  dynamic-motion  the agent skill (SKILL.md and references), shipped inside the npm package
 ```
 
 **Rendering.** Worker threads pull frame numbers and evaluate the scene function. They rasterize the frame, using offscreen layers only where effects, masks or group opacity need them. A reorder buffer streams frames in order into FFmpeg's stdin, and a bounded in-flight window keeps memory flat for long renders.

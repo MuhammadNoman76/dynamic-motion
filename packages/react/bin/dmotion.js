@@ -7,9 +7,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findNative } from './native.js';
+import { skillCommand } from './skill.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { version } = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
+
+// The agent skill ships inside this package; installing it needs no renderer.
+if (process.argv[2] === 'skill') {
+  process.exit(skillCommand(process.argv.slice(3)));
+}
 
 let native;
 try {

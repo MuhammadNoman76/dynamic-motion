@@ -73,6 +73,9 @@ jobs:
           ./target/release/dmotion render examples/react/src/index.tsx WebShowcase -o out/react-web.mp4 --quiet --frames 40-59
           ./target/release/dmotion render examples/react/src/index.tsx BrowserOnly -o out/react-browser-only.mp4 --quiet
           ls -la out
+      # The agent skill teaches by example; every example in it has to render.
+      - name: Render the examples in the agent skill
+        run: DMOTION_BIN="$PWD/target/release/dmotion" node skills/check-examples.mjs
       # What a React user gets: the package as it would be published, installed into an
       # empty project with nothing but React next to it.
       - name: Install the packed npm package in a fresh project and render
