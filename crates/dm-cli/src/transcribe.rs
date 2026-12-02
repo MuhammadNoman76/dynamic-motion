@@ -106,8 +106,64 @@ fn find_file(dir: &Path, names: &[&str], depth: u32) -> Option<PathBuf> {
     folders.iter().find_map(|f| find_file(f, names, depth - 1))
 }
 
+/// The whisper.cpp program in a folder it was unpacked to. `whisper-cli` is the current
+/// name; older builds call it `main` (newer ones keep a `main` that only prints a notice,
+/// so it is the last resort).
+fn installed(home: &Path) -> Option<PathBuf> {
+    ["whisper-cli.exe", "whisper-cli", "main.exe"]
+        .iter()
+        .find_map(|name| find_file(home, &[name], 3))
+}
+
+/// The download URL of the newest 64-bit Windows build among recent releases. whisper.cpp
+/// attaches its builds to separate "build" releases; a version release often has no files.
+fn windows_build(releases: &Value) -> Option<String> {
+    releases.as_array()?.iter().find_map(|release| {
+        release["assets"]
+            .as_array()?
+            .iter()
+            .find(|a| a["name"] == "whisper-bin-x64.zip")?["browser_download_url"]
+            .as_str()
+            .map(str::to_string)
+    })
+}
+
+/// Unpack a zip archive with what Windows ships: bsdtar, or PowerShell as a fallback.
+fn unzip(zip: &Path, to: &Path) -> Result<()> {
+    let tar = std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join("System32").join("tar.exe"))
+        .filter(|tar| tar.is_file());
+    if let Some(tar) = tar {
+        let done = Command::new(tar)
+            .arg("-xf")
+            .arg(zip)
+            .arg("-C")
+            .arg(to)
+            .stdin(Stdio::null())
+            .status();
+        if done.is_ok_and(|s| s.success()) {
+            return Ok(());
+        }
+    }
+    let quote = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let done = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            quote(zip),
+            quote(to)
+        ))
+        .stdin(Stdio::null())
+        .status()
+        .context("cannot unpack the whisper.cpp download")?;
+    if !done.success() {
+        bail!("cannot unpack {}", zip.display());
+    }
+    Ok(())
+}
+
 /// The whisper.cpp command line program: `DMOTION_WHISPER`, one on `PATH`, or (on 64-bit
-/// Windows) the official release, downloaded once.
+/// Windows) the official build, downloaded once.
 fn whisper() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("DMOTION_WHISPER").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
@@ -118,44 +174,32 @@ fn whisper() -> Result<PathBuf> {
         }
     }
     let home = dm_assets::cache_dir().join("whisper");
-    let names = ["whisper-cli.exe", "whisper-cli", "main.exe"];
-    if let Some(found) = find_file(&home, &names, 3) {
+    if let Some(found) = installed(&home) {
         return Ok(found);
     }
     if !(cfg!(windows) && cfg!(target_arch = "x86_64")) {
         bail!(
-            "whisper.cpp is not installed. Install it (macOS: `brew install whisper-cpp`; \
-             Linux: build https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on \
-             PATH, or point DMOTION_WHISPER at the executable."
+            "whisper.cpp is not installed. Install it (macOS: `brew install whisper-cpp`; Linux: build https://github.com/ggml-org/whisper.cpp) so `whisper-cli` is on PATH, or point DMOTION_WHISPER at the executable."
         );
     }
     eprintln!("Downloading whisper.cpp (once)...");
-    let release =
-        dm_assets::fetch_text("https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest")
-            .context("cannot look up the latest whisper.cpp release")?;
-    let release: Value = serde_json::from_str(&release).context("unexpected reply from GitHub")?;
-    let url = release["assets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|a| a["name"] == "whisper-bin-x64.zip")
-        .and_then(|a| a["browser_download_url"].as_str())
-        .context("the latest whisper.cpp release has no Windows build")?;
-    let zip = dm_assets::fetch(url)?;
-    std::fs::create_dir_all(&home)?;
-    // Windows ships bsdtar, which reads zip archives.
-    let ok = Command::new("tar")
-        .arg("-xf")
-        .arg(&zip)
-        .arg("-C")
-        .arg(&home)
-        .status()
-        .context("cannot run tar to unpack whisper.cpp")?
-        .success();
-    if !ok {
-        bail!("cannot unpack {}", zip.display());
+    let releases = dm_assets::fetch_text(
+        "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=30",
+    )
+    .context("cannot look up the whisper.cpp releases")?;
+    let releases: Value =
+        serde_json::from_str(&releases).context("unexpected reply from GitHub")?;
+    // An error reply (for example a rate limit) is an object with a message.
+    if let Some(message) = releases["message"].as_str() {
+        bail!("GitHub did not list the whisper.cpp releases: {message}");
     }
-    find_file(&home, &names, 3).context("the whisper.cpp download did not contain whisper-cli")
+    let url = windows_build(&releases).context(
+        "no recent whisper.cpp release has a Windows build (whisper-bin-x64.zip). Download whisper.cpp yourself and point DMOTION_WHISPER at whisper-cli.exe.",
+    )?;
+    let zip = dm_assets::fetch(&url)?;
+    std::fs::create_dir_all(&home)?;
+    unzip(&zip, &home)?;
+    installed(&home).context("the whisper.cpp download did not contain whisper-cli")
 }
 
 /// A ggml model: a path, or a name downloaded once from the whisper.cpp model repository.
@@ -370,6 +414,45 @@ mod tests {
         assert!(parse(&args(&[])).is_err());
         assert!(parse(&args(&["a.wav", "--model"])).is_err());
         assert!(parse(&args(&["a.wav", "--wat"])).is_err());
+    }
+
+    #[test]
+    fn the_windows_build_is_found_on_a_build_release() {
+        // The layout GitHub returns today: the version release has no files; the build
+        // releases around it do.
+        let releases = json!([
+            { "tag_name": "v1.9.6", "assets": [] },
+            { "tag_name": "b5907", "assets": [
+                { "name": "whisper-bin-ubuntu-x64.tar.gz", "browser_download_url": "https://example/u.tar.gz" },
+                { "name": "whisper-blas-bin-x64.zip", "browser_download_url": "https://example/blas.zip" },
+                { "name": "whisper-bin-x64.zip", "browser_download_url": "https://example/b5907.zip" },
+            ]},
+            { "tag_name": "b5454", "assets": [
+                { "name": "whisper-bin-x64.zip", "browser_download_url": "https://example/b5454.zip" },
+            ]},
+        ]);
+        assert_eq!(
+            windows_build(&releases).as_deref(),
+            Some("https://example/b5907.zip")
+        );
+        assert_eq!(
+            windows_build(&json!([{ "tag_name": "v2", "assets": [] }])),
+            None
+        );
+        assert_eq!(windows_build(&json!({ "message": "rate limited" })), None);
+    }
+
+    #[test]
+    fn the_real_program_is_preferred_over_the_old_name() {
+        let dir = std::env::temp_dir().join(format!("dm-whisper-test-{}", std::process::id()));
+        let release = dir.join("Release");
+        std::fs::create_dir_all(&release).unwrap();
+        assert_eq!(installed(&dir), None);
+        std::fs::write(release.join("main.exe"), b"").unwrap();
+        assert_eq!(installed(&dir), Some(release.join("main.exe")));
+        std::fs::write(release.join("whisper-cli.exe"), b"").unwrap();
+        assert_eq!(installed(&dir), Some(release.join("whisper-cli.exe")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
