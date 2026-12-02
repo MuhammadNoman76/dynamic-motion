@@ -1,0 +1,186 @@
+name: Release
+
+# Pushing a tag `v<version>` builds the `dmotion` program for every supported platform,
+# attaches the files to a GitHub release and publishes the npm package with the checksums
+# of those files inside. The npm package's `dmotion` command downloads the matching file
+# on first use, so React users do not need a Rust toolchain.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, for example v0.5.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: win32-x64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: dmotion.exe }
+          # An older Ubuntu, so the program also runs on distributions with an older glibc.
+          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: dmotion }
+          - { name: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin, exe: dmotion }
+          - { name: darwin-x64, os: macos-latest, target: x86_64-apple-darwin, exe: dmotion }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch yet.
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch --depth=1 --no-tags origin "refs/tags/${TAG}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+      - name: The tag must match the version in Cargo.toml
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
+          echo "Cargo.toml says ${version}, the tag is ${TAG}"
+          test "v${version}" = "${TAG}"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: System packages (windowing headers)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev
+      - name: Build
+        run: cargo build --release --locked -p dm-cli --target ${{ matrix.target }}
+      - name: Shared libraries the program needs
+        if: runner.os == 'Linux'
+        run: ldd "target/${{ matrix.target }}/release/${{ matrix.exe }}"
+      # The Intel macOS build is cross-compiled on Apple silicon and is not run here.
+      - name: Smoke test
+        if: matrix.name != 'darwin-x64'
+        run: |
+          bin="target/${{ matrix.target }}/release/${{ matrix.exe }}"
+          "$bin" --version
+          test "$("$bin" --version)" = "dmotion ${TAG#v}"
+          "$bin" still examples/projects/quote.json --frame 30 -o smoke.png
+          test -s smoke.png
+      - name: Package
+        run: gzip -9 -c "target/${{ matrix.target }}/release/${{ matrix.exe }}" > "dmotion-${{ matrix.name }}.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmotion-${{ matrix.name }}
+          path: dmotion-${{ matrix.name }}.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: dmotion-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum dmotion-*.gz > SHA256SUMS
+          cat SHA256SUMS
+          ls -la
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Prebuilt \`dmotion\` programs for Windows (x64), Linux (x64) and macOS (Apple silicon and Intel).
+
+          React projects do not need these files directly: \`npm install dynamic-motion\` and the
+          package's \`dmotion\` command downloads the right one on first use and checks it against
+          \`SHA256SUMS\`.
+
+          To use one by hand, download the file for your platform, unpack it with \`gunzip\`,
+          make it executable and put it on your PATH as \`dmotion\`.
+          EOF
+          if gh release view "${TAG}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "${TAG}" dist/* --repo "${{ github.repository }}" \
+              --title "Dynamic Motion ${TAG}" --notes-file notes.md --verify-tag
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+
+  npm:
+    name: Publish to npm
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - name: Checkout (SHA-256 repository)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch --depth=1 --no-tags origin "refs/tags/${TAG}"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: checksums
+      # The package carries the checksums of the programs built for this version, so what
+      # its `dmotion` command downloads later is verified against the package itself.
+      - name: Put the checksums into the package
+        run: |
+          node -e "
+            const fs = require('fs');
+            const sums = {};
+            for (const line of fs.readFileSync('SHA256SUMS', 'utf8').split('\n')) {
+              const m = /^([0-9a-f]{64})\s+\*?(\S+)$/.exec(line.trim());
+              if (m) sums[m[2]] = m[1];
+            }
+            if (Object.keys(sums).length === 0) throw new Error('no checksums');
+            fs.writeFileSync('packages/react/bin/checksums.json', JSON.stringify(sums, null, 2) + '\n');
+            const version = require('./packages/react/package.json').version;
+            if ('v' + version !== process.env.TAG) throw new Error('package.json says ' + version + ', the tag is ' + process.env.TAG);
+          "
+          cat packages/react/bin/checksums.json
+      - name: Install
+        working-directory: packages/react
+        run: npm ci --no-audit --no-fund
+      - name: Publish
+        if: env.NPM_TOKEN != ''
+        working-directory: packages/react
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "dynamic-motion@${version}" version > /dev/null 2>&1; then
+            echo "dynamic-motion@${version} is already on npm; nothing to publish."
+          else
+            npm publish --access public
+          fi
+      - name: No npm token
+        if: env.NPM_TOKEN == ''
+        run: |
+          echo "::warning::The NPM_TOKEN secret is not set, so the npm package was not published. Add it under Settings > Secrets and variables > Actions, then re-run this job."

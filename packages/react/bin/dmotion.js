@@ -1,45 +1,27 @@
 #!/usr/bin/env node
-// `dmotion` as an npm script: finds the native Dynamic Motion program and hands the
-// command line over to it, telling it where this SDK lives.
+// The `dmotion` command of the npm package: finds (or on first use downloads) the native
+// Dynamic Motion program and hands the command line over to it, telling it where this
+// SDK lives.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findNative } from './native.js';
+import { skillCommand } from './skill.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const exe = process.platform === 'win32' ? 'dmotion.exe' : 'dmotion';
+const { version } = JSON.parse(fs.readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
 
-function findNative() {
-  if (process.env.DMOTION_BIN) return process.env.DMOTION_BIN;
-  const candidates = [];
-  // A checkout of the repository: use the binary built next to this package.
-  for (const profile of ['release', 'debug']) {
-    candidates.push(path.resolve(here, '..', '..', '..', 'target', profile, exe));
-  }
-  // Skip node_modules/.bin, where this very script is installed under the same name.
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
-    if (dir && !dir.replace(/\\/g, '/').includes('node_modules/.bin')) {
-      candidates.push(path.join(dir, exe));
-    }
-  }
-  candidates.push(path.join(os.homedir(), '.cargo', 'bin', exe));
-  return candidates.find((c) => {
-    try {
-      return fs.statSync(c).isFile();
-    } catch {
-      return false;
-    }
-  });
+// The agent skill ships inside this package; installing it needs no renderer.
+if (process.argv[2] === 'skill') {
+  process.exit(skillCommand(process.argv.slice(3)));
 }
 
-const native = findNative();
-if (!native) {
-  console.error(
-    'The Dynamic Motion renderer is not installed. Install it with:\n\n' +
-      '    cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli\n\n' +
-      'or point DMOTION_BIN at the dmotion executable.',
-  );
+let native;
+try {
+  native = await findNative(version);
+} catch (error) {
+  console.error(error.message);
   process.exit(1);
 }
 

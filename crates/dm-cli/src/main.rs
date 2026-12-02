@@ -257,13 +257,6 @@ fn new_project(args: &[String]) -> Result<()> {
         println!("  npm install");
         println!("  npm run dev                # live preview, reloads as you edit");
         println!("  npm run render             # export out/video.mp4");
-        if sdk.is_none() {
-            println!();
-            println!(
-                "note: dynamic-motion is installed from npm. If it is not published \
-                 yet, re-run with --path <checkout of dynamic-motion>."
-            );
-        }
         return Ok(());
     }
 

@@ -61,6 +61,7 @@ fn main() {
 | **HTML layers** | `<Html>` (or `ctx.html(...)`, or a JSON `html` layer) puts real web content in the video: flexbox, grid, web fonts, emoji, right-to-left text, SVG. It is composited like any other layer, and CSS animations follow the timeline frame by frame. Only that layer uses the browser. |
 | **Any React library** | `webComponent()` renders a component with react-dom in a real browser, as a layer or as the whole composition (`renderer="browser"`). Ready-made `<Lottie>`, `<Rive>` and `<ThreeCanvas>`, all driven by the frame. |
 | **Captions** | `<Captions>` with word highlighting, SRT and WebVTT import, and converters for Whisper transcripts. |
+| **Agent skill** | A skill that teaches coding agents (Claude Code and others that read `SKILL.md`) to make videos with it: `npx dmotion skill install`. |
 | **Fast native renderer** | Anti-aliased vector rasterizer on all CPU cores, with fixed-point gradient shading, reduced-resolution blurs and ordered dithering. |
 | **Sound that follows the picture** | Video clips bring their own soundtrack. Sounds live in the scene like pictures do, so sequences, loops and speed changes apply to them. Volume is a function of the frame. |
 | **Hot reload** | `dmotion dev` reloads React and JSON projects as you save, and rebuilds and restarts Rust projects, keeping the playhead where it was. |
@@ -95,32 +96,37 @@ Evaluating a React tree takes well under a millisecond per frame, so React proje
 
 ## Install
 
-You need:
+### React projects
 
-- **Rust** 1.85 or newer ([rustup.rs](https://rustup.rs)) to build the `dmotion` program.
+No Rust needed. Start a project, or add the package to an existing one:
+
+```sh
+npx dynamic-motion new my-video --react      # scaffold a React + TypeScript project
+cd my-video && npm install && npm run dev
+
+npm install dynamic-motion react             # or: add it to a project you already have
+```
+
+The package's `dmotion` command downloads the renderer built for your platform the first time you use it (Windows x64, Linux x64, macOS on Apple silicon and Intel), checks it against the checksum shipped in the package, and keeps it in your user cache. Everything else stays the same: `npx dmotion dev src/index.tsx`, `npx dmotion render ...`.
+
+You also need:
+
+- **Node.js** 18 or newer.
 - **FFmpeg** on your `PATH` for video export, video clips and sound. PNG stills and PNG sequences work without it. `DMOTION_FFMPEG` / `DMOTION_FFPROBE` select a specific binary.
-- **Node.js** 18 or newer, for React projects only.
-- **Chrome, Chromium or Edge**, for HTML layers only. Whatever is installed is used; `DMOTION_CHROME` selects a specific one.
+- **Chrome, Chromium or Edge**, for HTML layers and web components only. Whatever is installed is used; `DMOTION_CHROME` selects a specific one.
+
+### Rust and JSON projects, or building from source
+
+The same prebuilt programs are attached to every [release](https://github.com/MuhammadNoman76/dynamic-motion/releases). To build it yourself you need **Rust** 1.85 or newer ([rustup.rs](https://rustup.rs)):
 
 ```sh
 cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli
-```
 
-### Start a project
-
-```sh
-dmotion new my-video --react      # React + TypeScript
-dmotion new my-video              # Rust
+dmotion new my-video              # a Rust video project
 dmotion init intro.json           # a JSON timeline
 ```
 
-The React SDK is the npm package [`dynamic-motion`](https://www.npmjs.com/package/dynamic-motion) (source in [`packages/react`](packages/react)). A scaffolded project already depends on it; to add it to an existing project:
-
-```sh
-npm install dynamic-motion react
-```
-
-A `dmotion` built inside the checkout finds the SDK by itself, so the bundled example runs without `npm install`:
+A `dmotion` built inside a checkout finds the React SDK in [`packages/react`](packages/react) by itself, so the bundled example runs without `npm install`:
 
 ```sh
 cargo run --release -p dm-cli -- dev examples/react/src/index.tsx Showcase
@@ -319,6 +325,20 @@ import captions from './talk.captions.json';
 ```
 
 `transcribe` runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) locally; nothing is uploaded. The model is downloaded on first use. On 64-bit Windows the whisper.cpp program is downloaded too; on macOS and Linux install it first (`brew install whisper-cpp`) or point `DMOTION_WHISPER` at it. Transcripts from elsewhere work as well: pass whisper.cpp or OpenAI JSON through `whisperToCaptions`.
+
+---
+
+## For AI agents: the skill
+
+The package ships an agent skill: a folder with a `SKILL.md` that tells a coding agent how to set up a project, which rules avoid the common mistakes, the API, tested recipes, and how to check its own work by rendering stills. Install it where your agent looks for skills:
+
+```sh
+npx dmotion skill install             # ./.claude/skills/dynamic-motion (this project)
+npx dmotion skill install --global    # ~/.claude/skills/dynamic-motion (all projects)
+npx dmotion skill install --dir DIR   # DIR/dynamic-motion, for other agents
+```
+
+After that, asking the agent for "a 10 second intro video for my product" is enough for it to pick the skill up. The source is in [`skills/dynamic-motion`](skills/dynamic-motion), in the standard layout, so tools that install skills from a GitHub repository can use it too. Every example in the skill is rendered in CI (`node skills/check-examples.mjs`), so what it teaches keeps working.
 
 ---
 
@@ -529,7 +549,6 @@ What Remotion has and Dynamic Motion does not have yet:
 
 ## Roadmap
 
-- [ ] Prebuilt `dmotion` binaries, so `npm install` is all a React project needs
 - [ ] Layout nodes (row/column/stack) so native layers need fewer coordinates
 - [ ] Props editor and timeline GUI in the preview
 - [ ] Web player (WASM build of the renderer)
@@ -556,6 +575,8 @@ crates/
   dm-cli          the `dmotion` binary, including `dev` and `transcribe`
 packages/
   react           the `dynamic-motion` npm package: components, hooks, the React renderer, the worker
+skills/
+  dynamic-motion  the agent skill (SKILL.md and references), shipped inside the npm package
 ```
 
 **Rendering.** Worker threads pull frame numbers and evaluate the scene function. They rasterize the frame, using offscreen layers only where effects, masks or group opacity need them. A reorder buffer streams frames in order into FFmpeg's stdin, and a bounded in-flight window keeps memory flat for long renders.
@@ -576,6 +597,8 @@ cargo fmt --all
 ```
 
 The Rust tests that drive Node.js, the browser or FFmpeg skip themselves when those are not installed.
+
+**Releasing.** Set the same version in `Cargo.toml` and `packages/react/package.json`, merge, then push a tag `v<version>`. The release workflow builds `dmotion` for every platform, attaches the files and their checksums to a GitHub release, and publishes the npm package with those checksums inside (it needs an `NPM_TOKEN` repository secret for that).
 
 ## License
 
