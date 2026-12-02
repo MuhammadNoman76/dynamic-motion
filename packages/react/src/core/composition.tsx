@@ -1,4 +1,5 @@
 import type { ComponentType, ReactElement, ReactNode } from 'react';
+import { webComponent } from './web.js';
 
 /** What `calculateMetadata` may change before rendering starts. */
 export interface CalculatedMetadata<P> {
@@ -32,6 +33,13 @@ export interface CompositionProps<P extends Record<string, unknown> = Record<str
   calculateMetadata?: CalculateMetadata<P>;
   /** Color behind everything. Default black; the `--transparent` flag overrides it. */
   backgroundColor?: string;
+  /**
+   * `native` (default): the component describes native nodes, drawn by the engine.
+   * `browser`: the whole component is rendered by a real browser with react-dom, like a
+   * web page. Use HTML, CSS and any npm package; this is the mode for existing Remotion
+   * compositions. Sound has to stay in a native composition.
+   */
+  renderer?: 'native' | 'browser';
 }
 
 export interface Registered {
@@ -87,7 +95,10 @@ export function Composition<P extends Record<string, unknown> = Record<string, u
     check('durationInFrames', props.durationInFrames, true);
     collector.push({
       id: props.id,
-      component: props.component,
+      component:
+        props.renderer === 'browser'
+          ? webComponent(`composition:${props.id}`, props.component as ComponentType<any>)
+          : props.component,
       width: props.width,
       height: props.height,
       fps: props.fps,

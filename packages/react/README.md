@@ -42,6 +42,11 @@ cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli
   `delayRender`.
 - You draw with native nodes (`Group`, `Rect`, `Circle`, `Path`, `Text`, `Image`, `Video`,
   `Audio`) and use `<Html>` for layers that should be laid out by a real browser engine.
+- `webComponent()` renders a component with react-dom in a real browser, as a layer or
+  as the whole composition (`renderer="browser"`), so any React library works.
+- `<Lottie>`, `<Rive>` and `<ThreeCanvas>` are built in (install `lottie-web`,
+  `@rive-app/canvas` or `three`), and so are `<Captions>` with SRT, WebVTT and Whisper
+  transcript import.
 - `renderFrame(Component, { frame })` returns the scene tree of a frame for tests.
 
 Full documentation: <https://github.com/MuhammadNoman76/dynamic-motion#react>

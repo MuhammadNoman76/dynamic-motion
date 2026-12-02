@@ -68,6 +68,10 @@ jobs:
           ./target/release/dmotion render examples/react/src/index.tsx Hello -o out/react-hello.mp4 --quiet --frames 0-59
           # Frames 250-279 are in the scene with the HTML layer.
           ./target/release/dmotion render examples/react/src/index.tsx Showcase -o out/react-showcase.mp4 --quiet --frames 250-279
+          # Components rendered by the browser: react-dom, three.js (WebGL) and Lottie layers,
+          # and a composition drawn entirely by the browser.
+          ./target/release/dmotion render examples/react/src/index.tsx WebShowcase -o out/react-web.mp4 --quiet --frames 40-59
+          ./target/release/dmotion render examples/react/src/index.tsx BrowserOnly -o out/react-browser-only.mp4 --quiet
           ls -la out
 
   test-windows:

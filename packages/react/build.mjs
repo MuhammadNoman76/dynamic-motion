@@ -35,7 +35,11 @@ if (testing) {
     jsx: 'automatic',
     mainFields: ['module', 'main'],
     // Resolved when a project is bundled, so the project's own React is used.
-    external: ['react', 'react/*', 'react-reconciler', 'react-reconciler/*', 'scheduler'],
+    external: [
+      'react', 'react/*', 'react-reconciler', 'react-reconciler/*', 'scheduler',
+      // Loaded on demand by the ready-made components; projects install what they use.
+      'lottie-web', 'three', '@rive-app/canvas',
+    ],
   });
   await esbuild.build({
     ...common,

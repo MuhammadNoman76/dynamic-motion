@@ -59,6 +59,8 @@ fn main() {
 |---|---|
 | **React and TypeScript** | `<Composition>`, `<Sequence>`, `useCurrentFrame()`, `spring()` and `interpolate()` work like they do in Remotion. A custom React renderer turns your components into a scene tree; the native engine draws it. No browser renders your frames. |
 | **HTML layers** | `<Html>` (or `ctx.html(...)`, or a JSON `html` layer) puts real web content in the video: flexbox, grid, web fonts, emoji, right-to-left text, SVG. It is composited like any other layer, and CSS animations follow the timeline frame by frame. Only that layer uses the browser. |
+| **Any React library** | `webComponent()` renders a component with react-dom in a real browser, as a layer or as the whole composition (`renderer="browser"`). Ready-made `<Lottie>`, `<Rive>` and `<ThreeCanvas>`, all driven by the frame. |
+| **Captions** | `<Captions>` with word highlighting, SRT and WebVTT import, and converters for Whisper transcripts. |
 | **Fast native renderer** | Anti-aliased vector rasterizer on all CPU cores, with fixed-point gradient shading, reduced-resolution blurs and ordered dithering. |
 | **Sound that follows the picture** | Video clips bring their own soundtrack. Sounds live in the scene like pictures do, so sequences, loops and speed changes apply to them. Volume is a function of the frame. |
 | **Hot reload** | `dmotion dev` reloads React and JSON projects as you save, and rebuilds and restarts Rust projects, keeping the playhead where it was. |
@@ -85,8 +87,9 @@ Measured on an Intel Core Ultra 5 135U laptop (14 threads), release build.
 | React `Hello`, full export with 8× motion blur | 1280×720 | 25 fps |
 | React `Showcase`: 4 scenes with glows, shadows and blurs, one of them with an animated HTML layer; full export | 1920×1080 | 26 fps |
 | `examples/projects/web-card.json`: every frame of an HTML layer captured from the browser; full export | 1920×1080 | 16 fps |
+| React `WebShowcase`: a react-dom dashboard, a three.js scene and a Lottie animation as three browser layers, plus native captions; full export | 1920×1080 | 10 fps |
 
-Evaluating a React tree takes well under a millisecond per frame, so React projects render at the speed of the native engine. Frames of an *animated* HTML layer cost a browser capture each (tens of milliseconds); a static HTML layer is captured once and reused.
+Evaluating a React tree takes well under a millisecond per frame, so React projects render at the speed of the native engine. Frames of an *animated* HTML layer or web component cost a browser capture each (tens of milliseconds); a static HTML layer is captured once and reused. That is the trade to keep in mind: native layers are fast, browser layers render at about the speed Remotion does.
 
 ---
 
@@ -153,7 +156,9 @@ The timing model and the function signatures are the same, so most animation cod
 | `TransitionSeries`, `fade()`, `slide()`, `wipe()`, `linearTiming()`, `springTiming()` | same, plus `cover()`, `zoom()`, `iris()`, `blur()` |
 | `delayRender`, `continueRender`, `cancelRender`, `calculateMetadata`, `getInputProps`, `staticFile` | same |
 | `<Img>`, `<Video>` / `<OffthreadVideo>`, `<Audio>` | same names; `volume` accepts a function of the frame |
-| `<AbsoluteFill>`, `<div>`, CSS | `<Group>`, `<Rect>`, `<Text>`, ... or real HTML inside `<Html>` |
+| `<AbsoluteFill>`, `<div>`, CSS | native `<Group>`, `<Rect>`, `<Text>`, ...; or keep them as they are inside `<Html>`, a `webComponent()` or a `renderer="browser"` composition |
+| `@remotion/lottie`, `@remotion/rive`, `@remotion/three` | `<Lottie>`, `<Rive>`, `<ThreeCanvas>` |
+| `@remotion/captions` | `<Captions>`, `createCaptionPages`, `parseSrt`, `whisperToCaptions` |
 | `@remotion/google-fonts` | `loadGoogleFont('Inter', { weights: [400, 800] })` |
 | `@remotion/noise`, `@remotion/shapes`, `@remotion/paths` | `noise2D`/`noise3D`, `<Star>`/`<Polygon>`/`<Arc>`, `<Path d>` with `trimEnd` |
 
@@ -237,6 +242,69 @@ ctx.html("<div class='card'>Hello</div>").css(".card { display: grid; place-item
 - `tailwind` loads Tailwind's browser build, `stylesheets` links CSS files, `head` adds anything else, and `src` loads a page or URL instead of children.
 
 The browser is found automatically (Chrome, Chromium or Edge) and started on first use. On Linux in a container set `DMOTION_CHROME_NO_SANDBOX=1`.
+
+---
+
+## Web components: any React library, anywhere in the frame
+
+`<Html>` takes markup. When a component needs a living DOM (refs, effects, a canvas, WebGL, or an npm package built for the browser) make it a web component. It is rendered by react-dom in a real browser and becomes a layer, the whole frame by default:
+
+```tsx
+import { ResponsiveContainer, LineChart, Line } from 'recharts';      // any React library
+
+const Chart = webComponent('Chart', ({ data }: { data: Point[] }) => {
+  const frame = useCurrentFrame();                                   // same hooks
+  return (
+    <ResponsiveContainer>
+      <LineChart data={data.slice(0, Math.ceil(frame / 3))}><Line dataKey="value" /></LineChart>
+    </ResponsiveContainer>
+  );
+});
+
+<Background fill="#0f172a" />                                        {/* native */}
+<Chart data={sales} layer={{ width: 900, height: 500, x: 960, y: 600 }} />
+<Text x={960} y={160} fontSize={72}>Sales</Text>                     {/* native, on top */}
+```
+
+A whole composition can be drawn by the browser, which is how existing Remotion compositions run:
+
+```tsx
+<Composition id="Promo" component={Promo} renderer="browser" width={1920} height={1080} fps={30} durationInFrames={300} />
+```
+
+- Inside, `useCurrentFrame`, `useVideoConfig`, `Sequence`, `Series`, `interpolate`, `spring`, `delayRender` and `<AbsoluteFill>` work as usual. Libraries that animate with `requestAnimationFrame` or the clock follow the timeline.
+- Props travel to the browser as JSON: pass data, not functions. `layer` positions and composites the result (`x`, `y`, `width`, `height`, `opacity`, `blur`, `blend`, ...).
+- Needs `react-dom` in the project. Sound must stay in native components: `<Audio>` and the soundtrack of `<Video>` are collected from the native tree.
+
+### Lottie, Rive, three.js
+
+```tsx
+<Lottie src="confetti.json" loop layer={{ width: 600, height: 600, x: 960, y: 400 }} />
+<Rive src="hero.riv" animation="idle" layer={{ width: 800, height: 600 }} />
+
+const Globe = webComponent('Globe', () => (
+  <ThreeCanvas
+    camera={{ position: [0, 0, 4] }}
+    onCreate={({ THREE, scene }) => { scene.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 64), material)); }}
+    onFrame={({ scene, time }) => { scene.rotation.y = time * 0.6; }}
+  />
+));
+```
+
+All three are positioned by the video's frame, never by the wall clock, so they render identically every time. Install what you use: `lottie-web`, `@rive-app/canvas`, `three`. react-three-fiber works inside a web component without a wrapper. Rive state machines react to input rather than time and are not supported.
+
+### Captions
+
+```tsx
+import transcript from './transcript.json';      // whisper.cpp or OpenAI output
+import subtitles from './subtitles.srt';         // or an .srt / .vtt file
+
+<Captions captions={whisperToCaptions(transcript)} x={960} y={900} fontSize={64}
+          highlightColor="#facc15" highlightScale={1.1} stroke="#020617" strokeWidth={10} />
+<Captions captions={parseSrt(subtitles)} x={960} y={900} />
+```
+
+`<Captions>` draws native text with the spoken word highlighted. `createCaptionPages` groups words into pages (one word at a time, or whole sentences), `useCaption` gives you the current page and word to build your own look, and `parseSrt`, `parseVtt` and `serializeSrt` read and write subtitle files. Transcribing audio is not built in: run Whisper yourself and pass its JSON to `whisperToCaptions`.
 
 ---
 
@@ -425,7 +493,9 @@ Remotion pioneered "videos as code" with React, and it renders every frame by ta
 |---|---|---|
 | Authoring | React / TSX | React / TSX, Rust, or JSON |
 | What draws a frame | Headless Chromium, every frame | Native rasterizer; Chromium only for `<Html>` layers |
-| HTML and CSS | Everything is HTML/CSS | Inside `<Html>` layers |
+| HTML and CSS | Everything is HTML/CSS | Native by default; any layer, or a whole composition, can be HTML/CSS |
+| React libraries that need a DOM | Anywhere | In `webComponent()` layers and `renderer="browser"` compositions |
+| Lottie, Rive, three.js, captions | Separate packages | Built into the SDK |
 | CSS animations | Not supported (not frame-synced) | Follow the timeline automatically in HTML layers |
 | Per-letter text animation | Split text into elements by hand | `glyph` callback, shaping stays intact |
 | Motion blur | Per-component trail / camera blur | Temporal super-sampling with shutter angle, on everything |
@@ -440,8 +510,8 @@ What Remotion has and Dynamic Motion does not have yet:
 - **Studio.** A browser-based editor with a visual timeline and a props editor. The preview here is a player window with a scrub bar.
 - **`<Player>`.** Embedding a composition in a web page, interactively.
 - **Cloud rendering.** Lambda and Cloud Run integrations for rendering at scale.
-- **The whole page is the canvas.** In Remotion any npm component renders anywhere. Here web content lives inside `<Html>` layers, and native nodes are positioned with coordinates rather than CSS layout.
-- **Packages.** Lottie, Rive, GIF, three.js integrations and Whisper captions. (Libraries that draw into the DOM can run inside an `<Html>` layer, which also drives their `requestAnimationFrame` loop from the timeline, but there are no dedicated wrappers.)
+- **Speech recognition.** Remotion can install and run Whisper for you. Here you run it yourself and pass the transcript to `whisperToCaptions`.
+- **One tree for everything.** In a browser-rendered component you cannot use native nodes, and sound placed inside it is not picked up; both have to live in the native part of the composition.
 - **Maturity.** Remotion has years of production use, documentation and a community behind it.
 
 ## Roadmap
@@ -451,7 +521,8 @@ What Remotion has and Dynamic Motion does not have yet:
 - [ ] Props editor and timeline GUI in the preview
 - [ ] Web player (WASM build of the renderer)
 - [ ] Native color emoji and bidirectional text (today: use an HTML layer)
-- [ ] Lottie and SVG file import, captions
+- [ ] Native Lottie playback (today it runs in a browser layer) and SVG file import
+- [ ] Built-in transcription for captions
 - [ ] GPU backend for real-time 4K preview
 - [ ] Distributed rendering (split frame ranges across machines)
 
@@ -478,6 +549,8 @@ packages/
 **Rendering.** Worker threads pull frame numbers and evaluate the scene function. They rasterize the frame, using offscreen layers only where effects, masks or group opacity need them. A reorder buffer streams frames in order into FFmpeg's stdin, and a bounded in-flight window keeps memory flat for long renders.
 
 **React.** `dmotion` starts Node.js workers that bundle the project with esbuild and mount each composition in a custom React renderer. For every frame the engine asks a worker for the scene; the worker updates the frame context, lets React re-render, and answers with the tree as JSON (`dm_scene::wire`). From there on a React composition is an ordinary composition: preview, export, motion blur and sound work the same.
+
+**Web components.** For projects that use `webComponent()`, the worker builds a second bundle for the browser and a page that hosts it. A web component in the tree becomes an HTML layer pointing at that page; on every frame the page renders the component with react-dom, with the frame and configuration in context, and holds the capture until pending `delayRender` handles are released.
 
 **HTML layers.** One shared headless browser with a pool of tabs. Before each capture the page's virtual clock is set to the frame, animations are paused and scrubbed, and the screenshot is taken with a transparent background. Captures are cached, per frame for animated pages and once for static ones.
 

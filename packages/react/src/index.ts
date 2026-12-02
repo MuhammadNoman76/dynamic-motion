@@ -72,6 +72,7 @@ export {
   delayRender,
   continueRender,
   cancelRender,
+  resolveAsset,
 } from './core/env.js';
 
 // Nodes.
@@ -100,6 +101,37 @@ export {
 } from './nodes/components.js';
 export { linearGradient, linearGradientBetween, radialGradient, sweepGradient } from './nodes/paint.js';
 export type * from './nodes/types.js';
+
+// Components rendered by a real browser.
+export {
+  webComponent,
+  useIsWeb,
+  AbsoluteFill,
+  startWebRuntime,
+  type WebLayerProps,
+  type AbsoluteFillProps,
+} from './core/web.js';
+export { Lottie, type LottieProps } from './integrations/lottie.js';
+export { ThreeCanvas, type ThreeCanvasProps, type ThreeContext, type ThreeFrame } from './integrations/three.js';
+export { Rive, type RiveProps } from './integrations/rive.js';
+
+// Captions.
+export {
+  Captions,
+  parseSrt,
+  parseVtt,
+  serializeSrt,
+  whisperToCaptions,
+  createCaptionPages,
+  captionAt,
+  useCaption,
+  type Caption,
+  type CaptionPage,
+  type CaptionToken,
+  type CaptionPageOptions,
+  type ActiveCaption,
+  type CaptionsProps,
+} from './captions.js';
 
 // Entry point and testing.
 export { registerRoot, renderFrame } from './runtime.js';

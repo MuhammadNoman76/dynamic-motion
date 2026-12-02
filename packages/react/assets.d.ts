@@ -21,3 +21,6 @@ declare module '*.otf' { const src: string; export default src; }
 // Text files are imported as strings, handy for `<Html css={styles}>`.
 declare module '*.css' { const text: string; export default text; }
 declare module '*.html' { const text: string; export default text; }
+declare module '*.riv' { const src: string; export default src; }
+declare module '*.srt' { const text: string; export default text; }
+declare module '*.vtt' { const text: string; export default text; }
