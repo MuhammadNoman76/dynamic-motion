@@ -181,12 +181,25 @@ fn find_server(entry: &Path) -> Result<PathBuf> {
 
 /// The React SDK of the checkout this program was built from, if it is still there.
 pub fn sdk_dir() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.ancestors()
-        .skip(1)
-        .take(5)
-        .map(|dir| dir.join("packages").join("react"))
-        .find(|sdk| sdk.join("dist").join("server.js").is_file())
+    let built = |sdk: &PathBuf| sdk.join("dist").join("server.js").is_file();
+    // Next to the build directory: `target/release/dmotion` inside the checkout.
+    let beside_exe = std::env::current_exe().ok().and_then(|exe| {
+        exe.ancestors()
+            .skip(1)
+            .take(5)
+            .map(|dir| dir.join("packages").join("react"))
+            .find(built)
+    });
+    // Installed elsewhere (`cargo install --path`): the checkout it was compiled from.
+    beside_exe.or_else(|| {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("packages")
+            .join("react");
+        let sdk = std::path::absolute(&checkout).unwrap_or(checkout);
+        built(&sdk).then_some(sdk)
+    })
 }
 
 impl Bridge {
