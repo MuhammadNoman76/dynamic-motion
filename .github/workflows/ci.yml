@@ -13,7 +13,17 @@ jobs:
     name: Lint & test (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch yet.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch --depth=1 --no-tags origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -40,7 +50,17 @@ jobs:
     name: Test (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot fetch yet.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}"
+          git fetch --depth=1 --no-tags origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --format='%H %s'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
