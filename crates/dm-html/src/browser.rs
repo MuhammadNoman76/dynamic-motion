@@ -68,6 +68,8 @@ pub(crate) struct Browser {
     /// Browser-level DevTools connection, used to open tabs.
     control: parking_lot::Mutex<Page>,
     profile: PathBuf,
+    /// Keeps the thread that started the browser alive; see `launch`.
+    _keeper: std::sync::mpsc::Sender<()>,
     #[cfg(windows)]
     _job: job::Job,
 }
@@ -130,9 +132,28 @@ impl Browser {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if cfg!(target_os = "linux") {
+            // Containers often have a tiny /dev/shm; without this the browser can crash
+            // on large pages.
+            cmd.arg("--disable-dev-shm-usage");
+        }
         die_with_parent(&mut cmd);
-        let mut child = cmd
-            .spawn()
+        // Linux delivers the "parent died" signal when the *thread* that started the
+        // process ends, not the whole program. Render threads come and go, so the browser
+        // is started from a thread of its own that stays for as long as the browser does.
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (keeper, release) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new()
+            .name("dmotion-browser".into())
+            .spawn(move || {
+                let _ = started_tx.send(cmd.spawn());
+                // Returns when the `Browser` (and with it the sender) is dropped.
+                let _ = release.recv();
+            })
+            .context("cannot start a thread for the browser")?;
+        let mut child = started_rx
+            .recv()
+            .context("the browser thread ended unexpectedly")?
             .with_context(|| format!("cannot start {}", exe.display()))?;
         #[cfg(windows)]
         let _job = job::Job::adopt(&child);
@@ -181,6 +202,7 @@ impl Browser {
             port,
             control: parking_lot::Mutex::new(control),
             profile,
+            _keeper: keeper,
             #[cfg(windows)]
             _job,
         })

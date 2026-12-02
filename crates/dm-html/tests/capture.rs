@@ -43,7 +43,13 @@ fn html_layers() {
     req.css = Some(
         ".box{position:absolute;left:50px;top:25px;width:100px;height:50px;background:#ff0000}",
     );
-    let c = capture(&req).expect("capture");
+    // The browser starts on first use. Start it from a thread that ends right away: it has
+    // to outlive that thread (Linux can tie a child process to the thread that started it).
+    let c = std::thread::scope(|s| {
+        s.spawn(|| capture(&req).expect("capture"))
+            .join()
+            .expect("capture thread")
+    });
     assert_eq!((c.width, c.height), (200, 100));
     assert_eq!(px(&c, 100, 50), [255, 0, 0, 255]);
     assert_eq!(px(&c, 10, 10)[3], 0, "the page background is transparent");
@@ -107,6 +113,26 @@ fn html_layers() {
     raf.frame = 30.0; // 1000 ms -> left: 100px
     let c = capture(&raf).expect("raf capture");
     assert!((centre_x(&c, 50) - 104.5).abs() < 1.5);
+
+    // Full HD captures from several threads that come and go, like an export does.
+    let mut big = anim;
+    big.width = 1920;
+    big.height = 1080;
+    std::thread::scope(|s| {
+        for t in 0..4 {
+            s.spawn(move || {
+                for f in 0..3 {
+                    let mut r = big;
+                    r.frame = (t * 3 + f) as f64;
+                    let c = capture(&r).expect("parallel capture");
+                    assert_eq!((c.width, c.height), (1920, 1080));
+                }
+            });
+        }
+    });
+    // The browser is still there for the next frame.
+    let c = capture(&big).expect("capture after the threads ended");
+    assert!((centre_x(&c, 50) - 9.5).abs() < 1.5);
 
     dm_html::shutdown();
 }
