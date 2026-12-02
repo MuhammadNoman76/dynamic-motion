@@ -4,7 +4,7 @@ use crate::codec::Codec;
 use crate::ffmpeg::{FfmpegSink, fps_arg};
 use anyhow::{Context, Result, bail};
 use dm_render::{Renderer, to_straight_rgba};
-use dm_scene::{AudioEmitter, Resolved, collect_audio};
+use dm_scene::{AudioEmitter, Resolved, collect_audio, collect_sound_layers};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -332,8 +332,16 @@ fn mix_soundtrack(
                 s.spawn(move || {
                     (from..(from + chunk).min(total))
                         .map(|i| {
+                            let scene = comp.node_at((start as usize + i) as f64);
                             let mut found = Vec::new();
-                            collect_audio(&comp.node_at((start as usize + i) as f64), &mut found);
+                            collect_audio(&scene, &mut found);
+                            // Sounds inside browser-rendered components are only known
+                            // to the browser.
+                            let mut pages = Vec::new();
+                            collect_sound_layers(&scene, &mut pages);
+                            for page in pages {
+                                found.extend(renderer.html_sounds(page));
+                            }
                             found
                         })
                         .collect::<Vec<_>>()

@@ -61,10 +61,45 @@ pub fn locate(src: &Path, root: Option<&Path>) -> Result<PathBuf> {
     if let Some(s) = src.to_str().filter(|s| is_url(s)) {
         return fetch(s);
     }
+    if let Some(local) = src.to_str().and_then(file_url_path) {
+        return Ok(local);
+    }
     Ok(match root {
         Some(r) if src.is_relative() => r.join(src),
         _ => src.to_path_buf(),
     })
+}
+
+/// The local path of a `file:` URL (as browsers write them), or `None` for anything else.
+pub fn file_url_path(url: &str) -> Option<PathBuf> {
+    let rest = url.trim().strip_prefix("file://")?;
+    // file:///C:/dir/a%20b.mp4 on Windows, file:///home/a.mp4 elsewhere.
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                (Some(hi), Some(lo)) => {
+                    decoded.push((hi * 16 + lo) as u8);
+                    i += 3;
+                    continue;
+                }
+                _ => decoded.push(b'%'),
+            },
+            b => decoded.push(b),
+        }
+        i += 1;
+    }
+    let mut path = String::from_utf8(decoded).ok()?;
+    // "/C:/dir" -> "C:/dir"
+    let drive = path.as_bytes();
+    if drive.len() > 2 && drive[0] == b'/' && drive[2] == b':' && drive[1].is_ascii_alphabetic() {
+        path.remove(0);
+    }
+    Some(PathBuf::from(path))
 }
 
 /// 64-bit FNV-1a, stable across runs and platforms (cache file names depend on it).
@@ -165,6 +200,11 @@ fn get_text(url: &str) -> Result<String> {
 #[cfg(not(feature = "remote"))]
 fn get_text(_url: &str) -> Result<String> {
     bail!("this build cannot download remote assets (enable the `remote` feature)")
+}
+
+/// Download a small text resource (an API reply, a stylesheet). Not cached.
+pub fn fetch_text(url: &str) -> Result<String> {
+    get_text(url).with_context(|| format!("cannot load {url}"))
 }
 
 /// The Google Fonts stylesheet URL for a family.
@@ -271,6 +311,26 @@ mod tests {
                 .to_string_lossy()
                 .ends_with(".mp4")
         );
+    }
+
+    #[test]
+    fn file_urls_become_paths() {
+        assert_eq!(
+            file_url_path("file:///C:/My%20Videos/clip.mp4"),
+            Some(PathBuf::from("C:/My Videos/clip.mp4"))
+        );
+        assert_eq!(
+            file_url_path("file:///home/me/a%23b.wav"),
+            Some(PathBuf::from("/home/me/a#b.wav"))
+        );
+        assert_eq!(
+            file_url_path("file:///tmp/100%.txt"),
+            Some(PathBuf::from("/tmp/100%.txt"))
+        );
+        assert_eq!(file_url_path("https://example.com/a.mp4"), None);
+        assert_eq!(file_url_path("clip.mp4"), None);
+        let p = locate(Path::new("file:///C:/a/b.png"), Some(Path::new("root"))).unwrap();
+        assert_eq!(p, PathBuf::from("C:/a/b.png"));
     }
 
     #[test]

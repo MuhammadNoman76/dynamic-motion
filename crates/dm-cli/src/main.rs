@@ -2,6 +2,7 @@
 //! reload, and scaffold new projects.
 
 mod dev;
+mod transcribe;
 
 use anyhow::{Context, Result, bail};
 use dm_js::{Bridge, BridgeOptions};
@@ -36,6 +37,11 @@ SCAFFOLDING:
     dmotion new <name> [--path DIR]           create a Rust video project
     dmotion init [file.json]                  write a starter JSON project (default: intro.json)
                                               (--path points at a local checkout of dynamic-motion)
+
+CAPTIONS:
+    dmotion transcribe <audio|video>  speech to captions with Whisper (fetched on first use)
+                                      [-o captions.json] [--srt out.srt] [--model base]
+                                      [--language auto] [--lines]
 
 OTHER:
     dmotion fonts                     list available font families
@@ -77,6 +83,7 @@ fn run() -> Result<()> {
         Some("new") => new_project(&args[2..]),
         Some("fonts") => App::new().run_with_args(["dmotion", "fonts"]),
         Some("info") => info(args.get(2)),
+        Some("transcribe") => transcribe::run(&args[2..]),
         Some(sub @ ("preview" | "render" | "still" | "bench" | "list" | "dev")) => {
             let file = args.get(2).filter(|a| !a.starts_with('-'));
             let Some(file) = file else {
@@ -253,7 +260,7 @@ fn new_project(args: &[String]) -> Result<()> {
         if sdk.is_none() {
             println!();
             println!(
-                "note: @dynamic-motion/react is installed from npm. If it is not published \
+                "note: dynamic-motion is installed from npm. If it is not published \
                  yet, re-run with --path <checkout of dynamic-motion>."
             );
         }

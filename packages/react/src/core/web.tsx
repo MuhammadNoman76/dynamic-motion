@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { NodeProps } from '../nodes/types.js';
+import { collectSounds } from '../nodes/web-nodes.js';
 import { ConfigContext, TimelineContext, useConfig, useTimeline } from './context.js';
 import { env, inBrowser, whenSettled } from './env.js';
 
@@ -26,6 +27,11 @@ export interface WebLayerProps extends NodeProps {
    * instead of once per frame.
    */
   animated?: boolean;
+  /**
+   * `true` if nothing inside plays sound. The exporter then skips asking the browser
+   * which sounds the component declares on each frame.
+   */
+  silent?: boolean;
 }
 
 const registry = new Map<string, ComponentType<any>>();
@@ -61,11 +67,14 @@ export function webComponentNames(): string[] {
  * sent to the browser as JSON, so pass data, not functions or elements. Inside,
  * `useCurrentFrame`, `useVideoConfig`, `Sequence`, `interpolate`, `spring` and
  * `delayRender` work as usual, and time-based libraries follow the timeline because the
- * page's clock is the video's clock.
+ * page's clock is the video's clock. The native nodes (`<Rect>`, `<Text>`, `<Group>`, ...)
+ * work inside too, drawn by the browser, and `<Audio>` and `<Video>` placed inside are
+ * part of the soundtrack.
  */
 export function webComponent<P extends object>(
   name: string,
   component: ComponentType<P>,
+  options: { /** The component never plays sound; see `WebLayerProps.silent`. */ silent?: boolean } = {},
 ): FC<P & { layer?: WebLayerProps }> {
   if (typeof name !== 'string' || name === '') {
     throw new Error('webComponent(name, component): name must be a non-empty string');
@@ -79,7 +88,7 @@ export function webComponent<P extends object>(
     const { layer, ...props } = all;
     // Already in the browser (a web component used by another one): render in place.
     if (inside) return createElement(component, props as unknown as P);
-    const { width, height, x, y, animated, ...node } = layer ?? {};
+    const { width, height, x, y, animated, silent, ...node } = layer ?? {};
     return createElement('dm-html', {
       ...node,
       x: x ?? config.width / 2,
@@ -91,6 +100,7 @@ export function webComponent<P extends object>(
       fps: config.fps,
       duration: timeline.durationInFrames,
       animated: animated ?? true,
+      sound: !(silent ?? options.silent ?? false),
       pageProps: { component: name, props, composition: config.id },
     });
   }
@@ -129,6 +139,8 @@ interface FrameInfo {
   width: number;
   height: number;
   props: { component?: string; props?: Record<string, unknown>; composition?: string };
+  /** `<Audio>` and `<Video>` sounds the page declares for this frame. */
+  sounds: unknown[];
   waitUntil(promise: Promise<unknown>): void;
   fail(message: unknown): void;
 }
@@ -210,7 +222,13 @@ export function startWebRuntime(dom: {
       info.fail(error instanceof Error ? `${name}: ${error.message}` : `${name}: ${String(error)}`);
       return;
     }
-    // Hold the frame while the component loads data or libraries.
-    info.waitUntil(whenSettled());
+    // Hold the frame while the component loads data or libraries, then report the sounds
+    // it declares so they end up in the soundtrack.
+    const root = entry.el;
+    info.waitUntil(
+      whenSettled().then(() => {
+        info.sounds = collectSounds(root);
+      }),
+    );
   });
 }

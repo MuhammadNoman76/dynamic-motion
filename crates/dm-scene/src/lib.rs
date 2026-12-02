@@ -38,7 +38,7 @@ pub use effects::{ColorAdjust, Effect, Mask, MaskMode};
 pub use fonts::GoogleFont;
 pub use media::{
     AudioEmitter, AudioNode, Fit, HtmlNode, HtmlSource, ImageNode, ImageSource, MediaSize, Pixels,
-    VideoNode, collect_audio,
+    VideoNode, collect_audio, collect_sound_layers,
 };
 pub use node::{Anchor, BlendMode, Content, Node, Transform};
 pub use paint::{LineCap, LineJoin, Paint, Stop, Stroke};

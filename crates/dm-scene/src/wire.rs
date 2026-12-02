@@ -247,6 +247,7 @@ pub struct WireNode {
     duration: Option<f64>,
     animated: Option<bool>,
     props: Option<serde_json::Value>,
+    sound: Option<bool>,
 }
 
 /// Parse a scene from JSON text.
@@ -505,6 +506,7 @@ impl WireNode {
             node.animated = self.animated;
             node.props = self.props.take().map(|p| p.to_string().into());
             node.radius = self.radius.unwrap_or(0.0);
+            node.sound = self.sound.unwrap_or(false);
         }
         Ok(n)
     }

@@ -22,6 +22,8 @@ if (testing) {
     format: 'cjs',
     jsx: 'automatic',
     sourcemap: 'inline',
+    // The tests never start the Rive runtime; its WebAssembly file is not needed.
+    loader: { '.wasm': 'empty' },
     define: { 'process.env.NODE_ENV': '"development"' },
   });
 } else {
@@ -38,7 +40,7 @@ if (testing) {
     external: [
       'react', 'react/*', 'react-reconciler', 'react-reconciler/*', 'scheduler',
       // Loaded on demand by the ready-made components; projects install what they use.
-      'lottie-web', 'three', '@rive-app/canvas',
+      'lottie-web', 'three', '@rive-app/canvas', '@rive-app/canvas/*',
     ],
   });
   await esbuild.build({

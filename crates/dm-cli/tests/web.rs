@@ -8,7 +8,7 @@ use std::process::Command;
 const PROJECT: &str = r##"
 import { useEffect, useState } from 'react';
 import { AbsoluteFill, Composition, Rect, continueRender, delayRender, registerRoot,
-         useCurrentFrame, useVideoConfig, webComponent } from '@dynamic-motion/react';
+         useCurrentFrame, useVideoConfig, webComponent } from 'dynamic-motion';
 
 // Rendered with react-dom: real DOM, effects, asynchronous loading.
 const Mover = webComponent('Mover', ({ color }: { color: string }) => {

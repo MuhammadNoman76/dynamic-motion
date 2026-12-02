@@ -1,5 +1,6 @@
 import { createElement, useMemo, type ReactElement } from 'react';
 import { useCurrentFrame, useVideoConfig } from './core/context.js';
+import { Group, Text } from './nodes/components.js';
 import type { TextProps } from './nodes/types.js';
 
 /** A stretch of speech. Usually one word, or one subtitle line when read from a file. */
@@ -244,13 +245,13 @@ export function Captions(props: CaptionsProps): ReactElement | null {
     if (color && token > active.activeToken && upcomingColor) return { color: upcomingColor };
     return undefined;
   };
-  const front = createElement('dm-text', { key: 'fill', ...base, glyph: style(true) }, active.page.text);
+  const front = createElement(Text, { key: 'fill', ...base, glyph: style(true) }, active.page.text);
   if (!stroke) {
-    return createElement('dm-text', { ...base, shadow, glow, glyph: style(true) }, active.page.text);
+    return createElement(Text, { ...base, shadow, glow, glyph: style(true) }, active.page.text);
   }
   // The outline goes behind the letters so it frames them instead of eating into them.
   const back = createElement(
-    'dm-text',
+    Text,
     {
       key: 'outline',
       ...base,
@@ -264,5 +265,5 @@ export function Captions(props: CaptionsProps): ReactElement | null {
     },
     active.page.text,
   );
-  return createElement('dm-group', null, [back, front]);
+  return createElement(Group, null, back, front);
 }

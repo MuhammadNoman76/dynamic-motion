@@ -1,6 +1,6 @@
 {
-  "name": "@dynamic-motion/react",
-  "version": "0.3.0",
+  "name": "dynamic-motion",
+  "version": "0.4.0",
   "description": "Write videos in React and TypeScript, rendered by the native Dynamic Motion engine.",
   "license": "Apache-2.0",
   "repository": {

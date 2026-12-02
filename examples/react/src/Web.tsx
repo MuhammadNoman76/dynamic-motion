@@ -13,7 +13,7 @@ import {
   useVideoConfig,
   webComponent,
   type Caption,
-} from '@dynamic-motion/react';
+} from 'dynamic-motion';
 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 

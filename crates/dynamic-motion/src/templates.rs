@@ -212,7 +212,7 @@ fn title_case(s: &str) -> String {
         .join(" ")
 }
 
-const REACT_INDEX: &str = r##"import { Composition, registerRoot } from '@dynamic-motion/react';
+const REACT_INDEX: &str = r##"import { Composition, registerRoot } from 'dynamic-motion';
 import { Intro } from './Intro';
 
 // Every <Composition> is a video you can preview and render:
@@ -249,7 +249,7 @@ const REACT_INTRO: &str = r##"import {
   spring,
   useCurrentFrame,
   useVideoConfig,
-} from '@dynamic-motion/react';
+} from 'dynamic-motion';
 
 export interface IntroProps extends Record<string, unknown> {
   title: string;
@@ -373,7 +373,7 @@ pub fn scaffold_react(dir: &Path, name: &str, sdk: Dependency) -> Result<()> {
     "typecheck": "tsc --noEmit"
   }},
   "dependencies": {{
-    "@dynamic-motion/react": "{sdk}",
+    "dynamic-motion": "{sdk}",
     "react": "^19.0.0"
   }},
   "devDependencies": {{
@@ -442,7 +442,7 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&package).unwrap();
         assert_eq!(json["name"], "my-video-");
         assert_eq!(
-            json["dependencies"]["@dynamic-motion/react"],
+            json["dependencies"]["dynamic-motion"],
             "file:/sdk/packages/react"
         );
         for file in [

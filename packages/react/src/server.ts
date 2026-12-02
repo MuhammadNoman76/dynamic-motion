@@ -18,10 +18,10 @@ import * as esbuild from 'esbuild';
 import type { Runtime } from './runtime.js';
 
 const ASSETS =
-  /\.(png|jpe?g|webp|gif|avif|bmp|svg|mp4|mov|webm|mkv|m4v|mp3|wav|aac|m4a|ogg|flac|opus|ttf|otf|ttc|woff2?|riv)$/i;
+  /\.(png|jpe?g|webp|gif|avif|bmp|svg|mp4|mov|webm|mkv|m4v|mp3|wav|aac|m4a|ogg|flac|opus|ttf|otf|ttc|woff2?|riv|wasm)$/i;
 
 /** Packages the SDK's ready-made components load on demand; projects install what they use. */
-const OPTIONAL = /^(lottie-web|three|@rive-app\/canvas)$/;
+const OPTIONAL = /^(lottie-web|three|@rive-app\/canvas)(\/.*)?$/;
 
 // stdout is the protocol channel: send everything the project prints to stderr instead.
 const protocolWrite = process.stdout.write.bind(process.stdout);
@@ -130,7 +130,7 @@ function load(): Runtime {
   if (!loaded) {
     throw new Error(
       `${path.relative(process.cwd(), entry) || entry} did not call registerRoot(). ` +
-        `Import it from '@dynamic-motion/react' and pass the component that renders your <Composition>s.`,
+        `Import it from 'dynamic-motion' and pass the component that renders your <Composition>s.`,
     );
   }
   return loaded;
@@ -154,14 +154,14 @@ const resolvePlugin: esbuild.Plugin = {
   setup(build) {
     // One copy of React, the project's, no matter where the SDK itself is installed.
     build.onResolve(
-      { filter: /^(react|react\/.*|react-dom|react-dom\/.*|@dynamic-motion\/react)$/ },
+      { filter: /^(react|react\/.*|react-dom|react-dom\/.*|dynamic-motion)$/ },
       async (args) => {
         if (args.pluginData?.dmotion) return undefined;
         const options = { kind: args.kind, pluginData: { dmotion: true } };
         const fromProject = await build.resolve(args.path, { ...options, resolveDir: root });
         if (fromProject.errors.length === 0) return fromProject;
         // Projects without their own node_modules use the SDK's copies.
-        if (args.path === '@dynamic-motion/react') return { path: path.join(sdkDir, 'index.js') };
+        if (args.path === 'dynamic-motion') return { path: path.join(sdkDir, 'index.js') };
         const fromSdk = await build.resolve(args.path, { ...options, resolveDir: sdkDir });
         return fromSdk.errors.length === 0 ? fromSdk : undefined;
       },
@@ -231,7 +231,7 @@ async function buildWeb(loaded: Runtime): Promise<void> {
     stdin: {
       contents: [
         `import ${JSON.stringify(entry)};`,
-        `import { startWebRuntime } from '@dynamic-motion/react';`,
+        `import { startWebRuntime } from 'dynamic-motion';`,
         `import { createRoot } from 'react-dom/client';`,
         `import { flushSync } from 'react-dom';`,
         // Compositions rendered by the browser register themselves when the root runs.

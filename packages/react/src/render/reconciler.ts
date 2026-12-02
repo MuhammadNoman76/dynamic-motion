@@ -28,8 +28,8 @@ const hostConfig = {
   supportsHydration: false,
   isPrimaryRenderer: true,
   warnsIfNotActing: false,
-  rendererPackageName: '@dynamic-motion/react',
-  rendererVersion: '0.2.0',
+  rendererPackageName: 'dynamic-motion',
+  rendererVersion: '0.4.0',
   extraDevToolsConfig: null,
 
   createInstance(type: string, props: Record<string, unknown>): Instance {

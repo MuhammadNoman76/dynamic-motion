@@ -44,6 +44,7 @@ test('web components become browser layers that carry their props', async () => 
     'covers the frame by default and follows the sequence',
   );
   assert.equal(full!.animated, true, 'captured every frame unless told otherwise');
+  assert.equal(full!.sound, true, 'sounds inside are looked up by default');
   assert.deepEqual(full!.props, { component: 'test:Chart', props: { values: [1, 2, 3] }, composition: 'test' });
   // Without a worker there is no page yet; the layer names the component instead.
   assert.equal(full!.url, 'web:test:Chart');
@@ -53,6 +54,9 @@ test('web components become browser layers that carry their props', async () => 
   );
   assert.deepEqual(placed!.effects, [{ type: 'blur', radius: 4 }]);
   assert.throws(() => webComponent('', () => null), /non-empty string/);
+  const Quiet = webComponent('test:Quiet', () => null);
+  const quiet = kids(await at(() => <Quiet layer={{ silent: true }} />, 0))[0]!;
+  assert.equal(quiet.sound, undefined);
 });
 
 test('ready-made integrations are web components', async () => {
@@ -67,6 +71,7 @@ test('ready-made integrations are web components', async () => {
   );
   const [lottie, rive] = kids(scene);
   assert.deepEqual((lottie!.props as any).component, 'dynamic-motion:Lottie');
+  assert.equal(lottie!.sound, undefined, 'built-in animations are silent');
   assert.deepEqual((lottie!.props as any).props, { src: 'a.json', loop: true });
   assert.equal(lottie!.width, 200);
   assert.deepEqual((rive!.props as any).props, { src: 'b.riv', animation: 'idle' });

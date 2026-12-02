@@ -43,7 +43,7 @@ fn texts(node: &Node, out: &mut Vec<String>) {
 
 const PROJECT: &str = r##"
 import { Audio, Background, Composition, Sequence, Text, loadGoogleFont, registerRoot,
-         useCurrentFrame, useVideoConfig } from '@dynamic-motion/react';
+         useCurrentFrame, useVideoConfig } from 'dynamic-motion';
 
 loadGoogleFont('Inter', { weights: [400, 700] });
 
@@ -180,7 +180,7 @@ fn watch_mode_reloads_changed_sources() {
     };
     let source = |label: &str, frames: u32| {
         format!(
-            "import {{ Composition, Text, registerRoot }} from '@dynamic-motion/react';\n\
+            "import {{ Composition, Text, registerRoot }} from 'dynamic-motion';\n\
              const Scene = () => <Text>{label}</Text>;\n\
              registerRoot(() => <Composition id=\"Live\" component={{Scene}} width={{320}} \
              height={{180}} fps={{30}} durationInFrames={{{frames}}} />);\n"
