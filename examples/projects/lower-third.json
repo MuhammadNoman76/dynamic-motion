@@ -1,0 +1,35 @@
+{
+  "id": "LowerThird",
+  "description": "Broadcast lower third on a transparent background - render with --transparent for ProRes 4444 / WebM alpha",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 150,
+  "background": "transparent",
+  "layers": [
+    {
+      "type": "rect", "width": 760, "height": 132, "radius": 18,
+      "fill": { "linear": { "angle": 90, "colors": ["#111827ee", "#1f2937cc"] } },
+      "anchor": [0, 0.5],
+      "position": [{ "t": 0, "v": [-800, 880] }, { "t": 22, "v": [120, 880], "ease": "smooth" }, { "t": 120, "v": [120, 880] }, { "t": 140, "v": [-800, 880], "ease": "easeInCubic" }],
+      "shadow": { "color": "#00000080", "y": 16, "blur": 30 }
+    },
+    {
+      "type": "rect", "width": 10, "height": 132, "radius": 5, "fill": "#f59e0b",
+      "anchor": [0, 0.5],
+      "position": [{ "t": 0, "v": [-800, 880] }, { "t": 18, "v": [120, 880], "ease": "smooth" }, { "t": 124, "v": [120, 880] }, { "t": 144, "v": [-800, 880], "ease": "easeInCubic" }]
+    },
+    {
+      "type": "text", "text": "Muhammad Noman", "size": 52, "weight": 700, "fill": "#f9fafb",
+      "align": "left", "position": [160, 856], "start": 14, "duration": 112,
+      "animate": { "type": "rise", "stagger": 1.2, "duration": 12 },
+      "exit": { "type": "fade", "duration": 10 }
+    },
+    {
+      "type": "text", "text": "Creator · Dynamic Motion", "size": 32, "fill": "#fbbf24",
+      "align": "left", "position": [162, 916], "start": 24, "duration": 100,
+      "enter": { "type": "slideRight", "duration": 14, "distance": 30 },
+      "exit": { "type": "fade", "duration": 10 }
+    }
+  ]
+}

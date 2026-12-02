@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/MuhammadNoman76/dynamic-motion"
+rust-version = "1.85"
+authors = ["Muhammad Noman"]
+
+[workspace.dependencies]
+dm-core = { path = "crates/dm-core" }
+dm-scene = { path = "crates/dm-scene" }
+dm-render = { path = "crates/dm-render" }
+dm-export = { path = "crates/dm-export" }
+dm-preview = { path = "crates/dm-preview" }
+dynamic-motion = { path = "crates/dynamic-motion" }
+
+tiny-skia = "0.12"
+kurbo = "0.13"
+fontdb = "0.24"
+rustybuzz = "0.20"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+clap = { version = "4.6", features = ["derive", "string"] }
+indicatif = "0.18"
+minifb = "0.29"
+parking_lot = "0.12"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

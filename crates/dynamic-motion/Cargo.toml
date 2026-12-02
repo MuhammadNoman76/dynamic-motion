@@ -1,0 +1,26 @@
+[package]
+name = "dynamic-motion"
+description = "Programmatic, GPU-free, blazing fast motion graphics and video creation in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+dm-scene.workspace = true
+dm-render.workspace = true
+dm-export.workspace = true
+dm-preview = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+indicatif.workspace = true
+kurbo.workspace = true
+
+[features]
+default = ["preview"]
+preview = ["dep:dm-preview"]
