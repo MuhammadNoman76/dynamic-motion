@@ -3,7 +3,8 @@
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
-/// Where a scaffolded project gets the `dynamic-motion` crate from.
+/// Where a scaffolded project gets Dynamic Motion from: the published package (`Git`
+/// for the Rust crate, npm for the React SDK) or a local checkout.
 pub enum Dependency {
     Git(String),
     Path(String),
@@ -211,6 +212,203 @@ fn title_case(s: &str) -> String {
         .join(" ")
 }
 
+const REACT_INDEX: &str = r##"import { Composition, registerRoot } from '@dynamic-motion/react';
+import { Intro } from './Intro';
+
+// Every <Composition> is a video you can preview and render:
+//   npm run dev
+//   npx dmotion render src/index.tsx Intro --props '{"title": "Hello"}'
+function Root() {
+  return (
+    <Composition
+      id="Intro"
+      component={Intro}
+      width={1920}
+      height={1080}
+      fps={30}
+      durationInFrames={150}
+      defaultProps={{ title: 'Dynamic Motion', subtitle: 'Written in React, rendered natively' }}
+    />
+  );
+}
+
+registerRoot(Root);
+"##;
+
+const REACT_INTRO: &str = r##"import {
+  Background,
+  Circle,
+  Group,
+  Html,
+  Rect,
+  Sequence,
+  Text,
+  interpolate,
+  linearGradient,
+  radialGradient,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from '@dynamic-motion/react';
+
+export interface IntroProps extends Record<string, unknown> {
+  title: string;
+  subtitle: string;
+}
+
+const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+
+export function Intro({ title, subtitle }: IntroProps) {
+  const frame = useCurrentFrame();
+  const { width, height, fps, durationInFrames } = useVideoConfig();
+  const out = interpolate(frame, [durationInFrames - 20, durationInFrames - 1], [1, 0], clamp);
+
+  return (
+    <Group opacity={out}>
+      <Background fill={linearGradient(135, ['#0b1020', '#1e1b4b'])} />
+
+      {/* A soft light drifting behind the title. */}
+      <Circle
+        x={interpolate(frame, [0, durationInFrames], [width * 0.35, width * 0.65])}
+        y={height * 0.48}
+        radius={520}
+        fill={radialGradient(['#6366f166', '#6366f100'])}
+        blend="screen"
+      />
+
+      {/* Native text: every letter is animated on its own. */}
+      <Text
+        x={width / 2}
+        y={height / 2 - 40}
+        fontSize={140}
+        fontWeight={800}
+        letterSpacing={4}
+        fill={linearGradient(90, ['#e0e7ff', '#a5b4fc', '#67e8f9'])}
+        glyph={({ index }) => {
+          const t = spring({ frame: frame - index * 1.5, fps, config: { damping: 14 } });
+          return { y: (1 - t) * 80, opacity: Math.min(1, t * 1.5) };
+        }}
+      >
+        {title}
+      </Text>
+
+      <Sequence from={18}>
+        <Underline />
+      </Sequence>
+
+      {/* An HTML layer: real CSS layout where you want it, composited like any node. */}
+      <Sequence from={30}>
+        <Html
+          css={`
+            .row { height: 100%; display: flex; align-items: flex-end; justify-content: center;
+                   padding-bottom: 250px; box-sizing: border-box; }
+            .pill { font: 500 38px system-ui, sans-serif; color: #cbd5e1; padding: 14px 36px;
+                    border: 1px solid #ffffff22; border-radius: 999px; background: #ffffff0d;
+                    animation: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+            @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+          `}
+        >
+          <div className="row">
+            <div className="pill">{subtitle}</div>
+          </div>
+        </Html>
+      </Sequence>
+    </Group>
+  );
+}
+
+function Underline() {
+  const frame = useCurrentFrame();
+  const { width, height, fps } = useVideoConfig();
+  const grow = spring({ frame, fps, config: { damping: 200 } });
+  return <Rect x={width / 2} y={height / 2 + 70} width={520 * grow} height={6} radius={3} fill="#67e8f9" />;
+}
+"##;
+
+const REACT_TSCONFIG: &str = r##"{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+"##;
+
+/// Create a React/TypeScript video project in `dir`. With [`Dependency::Path`] the SDK is
+/// linked from a local checkout; otherwise it is installed from npm.
+pub fn scaffold_react(dir: &Path, name: &str, sdk: Dependency) -> Result<()> {
+    if dir.exists() && dir.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+        bail!("{} already exists and is not empty", dir.display());
+    }
+    let package = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>();
+    let sdk = match sdk {
+        Dependency::Path(p) => format!("file:{p}"),
+        Dependency::Git(_) => format!("^{}", env!("CARGO_PKG_VERSION")),
+    };
+    let package_json = format!(
+        r##"{{
+  "name": "{package}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {{
+    "dev": "dmotion dev src/index.tsx",
+    "render": "dmotion render src/index.tsx -o out/video.mp4",
+    "still": "dmotion still src/index.tsx --frame 60 -o out/still.png",
+    "typecheck": "tsc --noEmit"
+  }},
+  "dependencies": {{
+    "@dynamic-motion/react": "{sdk}",
+    "react": "^19.0.0"
+  }},
+  "devDependencies": {{
+    "@types/react": "^19.0.0",
+    "typescript": "^5.9.0"
+  }}
+}}
+"##
+    );
+    let readme = format!(
+        "# {name}\n\nA video written in React and rendered by [Dynamic Motion]({REPO_URL}).\n\n\
+         ```sh\nnpm install\nnpm run dev        # live preview, reloads as you edit\n\
+         npm run render     # export out/video.mp4\n```\n\n\
+         Edit `src/Intro.tsx`. Files in `public/` are available through `staticFile('name')`.\n\n\
+         The scripts use the `dmotion` program. If it is not installed yet:\n\n\
+         ```sh\ncargo install --git {REPO_URL} dm-cli\n```\n"
+    );
+    let write = |rel: &str, contents: &str| -> Result<()> {
+        let path = dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("cannot create {}", parent.display()))?;
+        }
+        std::fs::write(&path, contents).with_context(|| format!("cannot write {}", path.display()))
+    };
+    write("package.json", &package_json)?;
+    write("tsconfig.json", REACT_TSCONFIG)?;
+    write("src/index.tsx", REACT_INDEX)?;
+    write("src/Intro.tsx", REACT_INTRO)?;
+    write("public/.gitkeep", "")?;
+    write(".gitignore", "node_modules\nout\n")?;
+    write("README.md", &readme)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,5 +426,35 @@ mod tests {
     #[test]
     fn titles() {
         assert_eq!(title_case("my-cool_video"), "My Cool Video");
+    }
+
+    #[test]
+    fn react_scaffold_links_a_local_sdk() {
+        let dir = std::env::temp_dir().join(format!("dm-scaffold-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        scaffold_react(
+            &dir,
+            "My Video!",
+            Dependency::Path("/sdk/packages/react".into()),
+        )
+        .unwrap();
+        let package = std::fs::read_to_string(dir.join("package.json")).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&package).unwrap();
+        assert_eq!(json["name"], "my-video-");
+        assert_eq!(
+            json["dependencies"]["@dynamic-motion/react"],
+            "file:/sdk/packages/react"
+        );
+        for file in [
+            "src/index.tsx",
+            "src/Intro.tsx",
+            "tsconfig.json",
+            ".gitignore",
+        ] {
+            assert!(dir.join(file).is_file(), "{file} is missing");
+        }
+        // A second run must not overwrite the project.
+        assert!(scaffold_react(&dir, "x", Dependency::Git(REPO_URL.into())).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

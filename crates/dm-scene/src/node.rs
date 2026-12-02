@@ -5,7 +5,7 @@ use crate::media::{Fit, MediaSize};
 use crate::paint::{LineCap, LineJoin, Paint, Stroke};
 use crate::shape::{Geometry, ShapeNode};
 use crate::text::{GlyphFn, GlyphInfo, GlyphStyle, TextAlign, TextNode};
-use crate::{ImageNode, VideoNode};
+use crate::{AudioNode, HtmlNode, ImageNode, VideoNode};
 use dm_core::{Color, Vec2};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -81,6 +81,10 @@ pub enum Content {
     Text(Box<TextNode>),
     Image(Box<ImageNode>),
     Video(Box<VideoNode>),
+    /// A sound; draws nothing.
+    Audio(Box<AudioNode>),
+    /// A web page rendered by a headless browser.
+    Html(Box<HtmlNode>),
 }
 
 /// A node in the scene tree. Every builder method consumes and returns the node so they chain:
@@ -479,6 +483,7 @@ impl Node {
             }
             Content::Image(i) => i.radius = r,
             Content::Video(v) => v.radius = r,
+            Content::Html(h) => h.radius = r,
             _ => {}
         }
         self
@@ -597,12 +602,17 @@ impl Node {
 
     // ---------------------------------------------------------------- media
 
-    /// Exact box size for images and videos (content is fitted with [`Node::fit`]).
+    /// Exact box size for images and videos (content is fitted with [`Node::fit`]) and
+    /// the viewport of HTML layers.
     pub fn size(mut self, w: f64, h: f64) -> Self {
         let s = MediaSize::Exact(Vec2::new(w, h));
         match &mut self.content {
             Content::Image(i) => i.size = s,
             Content::Video(v) => v.size = s,
+            Content::Html(html) => {
+                html.width = w;
+                html.height = h;
+            }
             _ => {}
         }
         self
@@ -633,6 +643,61 @@ impl Node {
             Content::Image(i) => i.fit = fit,
             Content::Video(v) => v.fit = fit,
             _ => {}
+        }
+        self
+    }
+
+    // ---------------------------------------------------------------- sound
+
+    /// Linear gain for sounds and for the soundtrack of video clips (`1` = unchanged).
+    /// Pass a value that changes with the frame for fades, ducking and swells.
+    pub fn volume(mut self, v: f64) -> Self {
+        let v = v.max(0.0);
+        match &mut self.content {
+            Content::Audio(a) => a.volume = v,
+            Content::Video(c) => c.volume = v,
+            _ => {}
+        }
+        self
+    }
+
+    /// Silence a sound or a video clip's soundtrack.
+    pub fn muted(self) -> Self {
+        self.volume(0.0)
+    }
+
+    // ---------------------------------------------------------------- html
+
+    /// Extra CSS for an HTML layer.
+    pub fn css(mut self, css: impl AsRef<str>) -> Self {
+        if let Content::Html(h) = &mut self.content {
+            h.css = Some(css.as_ref().into());
+        }
+        self
+    }
+
+    /// Extra `<head>` markup for an HTML layer: web fonts, stylesheets, scripts.
+    pub fn head(mut self, head: impl AsRef<str>) -> Self {
+        if let Content::Html(h) = &mut self.content {
+            h.head = Some(head.as_ref().into());
+        }
+        self
+    }
+
+    /// Tell an HTML layer whether its picture changes over time. `false` captures the page
+    /// once and reuses it for every frame (fast); `true` captures every frame. Without
+    /// this the renderer looks for running animations and scripts and decides itself.
+    pub fn animated(mut self, animated: bool) -> Self {
+        if let Content::Html(h) = &mut self.content {
+            h.animated = Some(animated);
+        }
+        self
+    }
+
+    /// JSON made available to an HTML layer as `window.dmotion.props`.
+    pub fn html_props(mut self, props: &impl serde::Serialize) -> Self {
+        if let Content::Html(h) = &mut self.content {
+            h.props = serde_json::to_string(props).ok().map(Into::into);
         }
         self
     }

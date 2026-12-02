@@ -1,11 +1,10 @@
 //! The parallel render → encode pipeline.
 
-use crate::audio;
 use crate::codec::Codec;
 use crate::ffmpeg::{FfmpegSink, fps_arg};
 use anyhow::{Context, Result, bail};
 use dm_render::{Renderer, to_straight_rgba};
-use dm_scene::Resolved;
+use dm_scene::{AudioEmitter, Resolved, collect_audio};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -27,7 +26,8 @@ pub struct ExportOptions {
     pub frames: Option<(u32, u32)>,
     /// Worker threads; `0` = one per CPU core.
     pub concurrency: usize,
-    /// Mix the composition's audio tracks.
+    /// Include sound: the composition's audio tracks plus every sound and video clip in
+    /// the scene.
     pub audio: bool,
 }
 
@@ -68,6 +68,8 @@ pub struct ExportStats {
     pub width: u32,
     pub height: u32,
     pub elapsed: Duration,
+    /// Whether the file has a soundtrack.
+    pub has_audio: bool,
 }
 
 impl ExportStats {
@@ -136,6 +138,21 @@ pub fn export(
     let (w, h) = renderer.output_size(comp);
     let alpha = comp.meta.background.a < 1.0 && codec.supports_alpha();
 
+    let workers = if opts.concurrency == 0 {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+    } else {
+        opts.concurrency
+    }
+    .clamp(1, 256);
+
+    let soundtrack = if opts.audio && codec.supports_audio() {
+        mix_soundtrack(renderer, comp, start, end, workers)?
+    } else {
+        None
+    };
+
     let mut sink = match codec {
         Codec::Png => {
             std::fs::create_dir_all(&output)
@@ -149,7 +166,6 @@ pub fn export(
                 }
             }
             let args = ffmpeg_args(
-                renderer,
                 comp,
                 opts,
                 codec,
@@ -157,19 +173,12 @@ pub fn export(
                 (w, h),
                 (start, end),
                 alpha,
+                soundtrack.as_ref().map(|t| t.0.as_path()),
             );
             Some(FfmpegSink::spawn(&args)?)
         }
     };
 
-    let workers = if opts.concurrency == 0 {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-    } else {
-        opts.concurrency
-    }
-    .clamp(1, 256);
     let window = (workers * 2) as u32;
 
     let next = AtomicU32::new(0);
@@ -267,6 +276,14 @@ pub fn export(
         }
         return Err(e);
     }
+    // A frame that could not be drawn completely (a missing download, no browser for an
+    // HTML layer) makes the whole export an error rather than a silently wrong file.
+    if let Some(problem) = renderer.take_error() {
+        if let Some(s) = sink {
+            s.kill();
+        }
+        bail!("{problem}");
+    }
     if let Some(s) = sink {
         s.finish()?;
     }
@@ -277,12 +294,78 @@ pub fn export(
         width: w,
         height: h,
         elapsed: t0.elapsed(),
+        has_audio: soundtrack.is_some(),
     })
+}
+
+/// A file that is removed when the export is over.
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Mix everything audible in frames `[start, end]` into a temporary WAV file. `None` when
+/// the range is silent.
+fn mix_soundtrack(
+    renderer: &Renderer,
+    comp: &Resolved,
+    start: u32,
+    end: u32,
+    workers: usize,
+) -> Result<Option<TempFile>> {
+    let fps = comp.meta.fps;
+    let root = renderer.options.asset_root.as_deref();
+    let total = (end - start + 1) as usize;
+    let mut segments = dm_audio::track_segments(&comp.audio, fps, comp.meta.duration, start, root);
+
+    // Follow the sounds in the scene through the exported range. Scene functions are
+    // cheap compared to rasterizing, so this pass costs little.
+    let chunk = total.div_ceil(workers.min(total).max(1));
+    let mut frames: Vec<Vec<AudioEmitter>> = Vec::with_capacity(total);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..total)
+            .step_by(chunk)
+            .map(|from| {
+                s.spawn(move || {
+                    (from..(from + chunk).min(total))
+                        .map(|i| {
+                            let mut found = Vec::new();
+                            collect_audio(&comp.node_at((start as usize + i) as f64), &mut found);
+                            found
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for h in handles {
+            frames.extend(h.join().expect("audio scan thread panicked"));
+        }
+    });
+    segments.extend(dm_audio::scene_segments(&frames, fps, root));
+    if segments.is_empty() {
+        return Ok(None);
+    }
+
+    let samples = dm_audio::mix(&segments, total as f64 / fps);
+    if samples.iter().all(|s| *s == 0.0) {
+        return Ok(None);
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let file = TempFile(
+        std::env::temp_dir().join(format!("dmotion-audio-{}-{nanos}.wav", std::process::id())),
+    );
+    dm_audio::write_wav(&file.0, &samples)?;
+    Ok(Some(file))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn ffmpeg_args(
-    renderer: &Renderer,
     comp: &Resolved,
     opts: &ExportOptions,
     codec: Codec,
@@ -290,6 +373,7 @@ fn ffmpeg_args(
     (w, h): (u32, u32),
     (start, end): (u32, u32),
     alpha: bool,
+    soundtrack: Option<&Path>,
 ) -> Vec<String> {
     let fps = fps_arg(comp.meta.fps);
     let mut a: Vec<String> = [
@@ -314,22 +398,8 @@ fn ffmpeg_args(
         "pipe:0".into(),
     ]);
 
-    let audio_plan = if opts.audio && codec.supports_audio() && !comp.audio.is_empty() {
-        Some(audio::plan(
-            &comp.audio,
-            comp.meta.fps,
-            start,
-            end,
-            comp.meta.duration,
-            renderer.options.asset_root.as_deref(),
-        ))
-    } else {
-        None
-    };
-    if let Some(p) = &audio_plan {
-        for input in &p.inputs {
-            a.extend(input.iter().cloned());
-        }
+    if let Some(wav) = soundtrack {
+        a.extend(["-i".into(), wav.to_string_lossy().into_owned()]);
     }
 
     // Video filter chain.
@@ -348,20 +418,9 @@ fn ffmpeg_args(
     }
     vf.push_str("[vout]");
 
-    let mut graph = vf;
-    let has_audio = audio_plan.as_ref().and_then(|p| p.filter.clone());
-    if let Some(af) = &has_audio {
-        graph.push(';');
-        graph.push_str(af);
-    }
-    a.extend([
-        "-filter_complex".into(),
-        graph,
-        "-map".into(),
-        "[vout]".into(),
-    ]);
-    if has_audio.is_some() {
-        a.extend(["-map".into(), "[aout]".into()]);
+    a.extend(["-filter_complex".into(), vf, "-map".into(), "[vout]".into()]);
+    if soundtrack.is_some() {
+        a.extend(["-map".into(), "1:a".into()]);
         a.extend(codec.audio_args());
     }
     a.extend(codec.encoder_args(opts.crf, opts.preset.as_deref()));

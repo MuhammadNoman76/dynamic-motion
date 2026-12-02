@@ -22,18 +22,24 @@ pub mod audio;
 pub mod composition;
 pub mod ctx;
 pub mod effects;
+pub mod fonts;
 pub mod media;
 pub mod node;
 pub mod paint;
 pub mod shape;
 pub mod text;
 pub mod transitions;
+pub mod wire;
 
 pub use audio::AudioTrack;
 pub use composition::{Composition, Meta, Resolved, SceneFn};
 pub use ctx::{FrameCtx, Series};
 pub use effects::{ColorAdjust, Effect, Mask, MaskMode};
-pub use media::{Fit, ImageNode, ImageSource, MediaSize, Pixels, VideoNode};
+pub use fonts::GoogleFont;
+pub use media::{
+    AudioEmitter, AudioNode, Fit, HtmlNode, HtmlSource, ImageNode, ImageSource, MediaSize, Pixels,
+    VideoNode, collect_audio,
+};
 pub use node::{Anchor, BlendMode, Content, Node, Transform};
 pub use paint::{LineCap, LineJoin, Paint, Stop, Stroke};
 pub use shape::{Geometry, ShapeNode, Trim};
@@ -42,7 +48,7 @@ pub use transitions::{Direction, Transition, TransitionKind, TransitionSeries};
 
 /// Builder functions to create nodes.
 pub mod build {
-    pub use crate::media::{image, image_pixels, video};
+    pub use crate::media::{audio, html, html_url, image, image_pixels, video};
     pub use crate::node::{empty, group};
     pub use crate::shape::{
         arc, circle, ellipse, line, path, polygon, polyline, rect, regular_polygon, rounded_rect,
@@ -56,8 +62,8 @@ pub mod prelude {
     pub use crate::build::*;
     pub use crate::{
         Anchor, AudioTrack, BlendMode, ColorAdjust, Composition, Direction, Effect, Fit, FrameCtx,
-        GlyphInfo, GlyphStyle, LineCap, LineJoin, Mask, MaskMode, Meta, Node, Paint, Stop, Stroke,
-        TextAlign, Transition, TransitionKind,
+        GlyphInfo, GlyphStyle, GoogleFont, LineCap, LineJoin, Mask, MaskMode, Meta, Node, Paint,
+        Stop, Stroke, TextAlign, Transition, TransitionKind,
     };
     pub use dm_core::{
         Animated, Color, Easing, Extrapolate, InterpolateOptions, Keyframe, Lerp, Spring,

@@ -22,8 +22,8 @@ use anyhow::{Context, Result, bail};
 use dm_core::{Animated, Color, Easing, Spring, SpringConfig, Vec2};
 use dm_scene::build::*;
 use dm_scene::{
-    AudioTrack, BlendMode, ColorAdjust, Composition, Fit, FrameCtx, GlyphStyle, LineCap, LineJoin,
-    Node, Paint, TextAlign,
+    AudioTrack, BlendMode, ColorAdjust, Composition, Content, Fit, FrameCtx, GlyphStyle,
+    GoogleFont, LineCap, LineJoin, Node, Paint, TextAlign,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -57,8 +57,12 @@ pub struct Project {
     pub time_unit: TimeUnit,
     #[serde(default)]
     pub background: Option<Color>,
+    /// Font files, directories or URLs.
     #[serde(default)]
     pub fonts: Vec<PathBuf>,
+    /// Google Fonts families: `"Inter:400,700"` or `{ "family": "Inter", "weights": [400, 700] }`.
+    #[serde(default)]
+    pub google_fonts: Vec<GoogleFont>,
     #[serde(default)]
     pub audio: Vec<AudioTrack>,
     #[serde(default)]
@@ -259,6 +263,48 @@ pub enum LayerKind {
         trim_start: f64,
         #[serde(default = "one")]
         playback_rate: f64,
+        /// Gain of the clip's own soundtrack; a number or keyframes.
+        #[serde(default = "one_anim")]
+        volume: Animated<f64>,
+        #[serde(default)]
+        muted: bool,
+    },
+    /// A sound. Draws nothing; `start` and `duration` place it on the timeline.
+    Audio {
+        src: PathBuf,
+        /// Seconds to skip at the start of the source.
+        #[serde(default)]
+        trim_start: f64,
+        #[serde(default = "one")]
+        playback_rate: f64,
+        /// A number or keyframes.
+        #[serde(default = "one_anim")]
+        volume: Animated<f64>,
+    },
+    /// A web page rendered by the installed browser: real CSS layout, web fonts, emoji.
+    /// CSS animations follow the timeline.
+    Html {
+        /// Markup (a fragment or a whole document).
+        #[serde(default)]
+        html: Option<String>,
+        /// A `.html` file or URL to load instead.
+        #[serde(default)]
+        src: Option<PathBuf>,
+        #[serde(default)]
+        css: Option<String>,
+        /// Extra `<head>` markup: fonts, stylesheets, scripts.
+        #[serde(default)]
+        head: Option<String>,
+        /// Viewport size in CSS pixels; defaults to the canvas.
+        #[serde(default)]
+        width: Option<f64>,
+        #[serde(default)]
+        height: Option<f64>,
+        /// `false` captures once, `true` every frame; detected when omitted.
+        #[serde(default)]
+        animated: Option<bool>,
+        #[serde(default)]
+        radius: f64,
     },
     Group {
         #[serde(default)]
@@ -471,6 +517,7 @@ impl Project {
         for f in &project.fonts {
             comp = comp.font(f.clone());
         }
+        comp.google_fonts = project.google_fonts.clone();
         comp
     }
 }
@@ -519,6 +566,12 @@ fn kind_keys(kind: &str) -> Option<&'static [&'static str]> {
             "radius",
             "trimStart",
             "playbackRate",
+            "volume",
+            "muted",
+        ],
+        "audio" => &["src", "trimStart", "playbackRate", "volume"],
+        "html" => &[
+            "html", "src", "css", "head", "width", "height", "animated", "radius",
         ],
         "group" => &["layers"],
         _ => return None,
@@ -719,15 +772,62 @@ fn eval_layer(l: &Layer, t: f64, parent_len: f64, ctx: &FrameCtx, unit: f64) -> 
             radius,
             trim_start,
             playback_rate,
+            volume,
+            muted,
         } => {
             let secs = lt * unit / ctx.fps;
-            media_size(
+            let mut n = media_size(
                 video(src.clone(), trim_start + secs * playback_rate),
                 *width,
                 *height,
             )
             .fit(*fit)
             .radius(*radius)
+            .volume(if *muted { 0.0 } else { volume.at(lt) });
+            if let Content::Video(v) = &mut n.content {
+                v.playback_rate = *playback_rate;
+            }
+            n
+        }
+        LayerKind::Audio {
+            src,
+            trim_start,
+            playback_rate,
+            volume,
+        } => {
+            let secs = lt * unit / ctx.fps;
+            let mut n = audio(src.clone(), trim_start + secs * playback_rate).volume(volume.at(lt));
+            if let Content::Audio(a) = &mut n.content {
+                a.playback_rate = *playback_rate;
+            }
+            n
+        }
+        LayerKind::Html {
+            html: markup,
+            src,
+            css,
+            head,
+            width,
+            height,
+            animated,
+            radius,
+        } => {
+            let (w, h) = (width.unwrap_or(ctx.width), height.unwrap_or(ctx.height));
+            let mut n = match (markup, src) {
+                (Some(m), _) => html(m, w, h),
+                (None, Some(s)) => html_url(s.clone(), w, h),
+                (None, None) => return Node::empty(),
+            };
+            if let Content::Html(page) = &mut n.content {
+                page.css = css.as_deref().map(Into::into);
+                page.head = head.as_deref().map(Into::into);
+                page.frame = local * unit;
+                page.fps = ctx.fps;
+                page.duration = len * unit;
+                page.animated = *animated;
+                page.radius = *radius;
+            }
+            n
         }
         LayerKind::Group { layers } => {
             group(layers.iter().map(|c| eval_layer(c, local, len, ctx, unit)))

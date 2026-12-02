@@ -79,7 +79,6 @@ pub fn layout(fonts: &FontSystem, text: &str, style: &TextStyle) -> TextLayout {
     let mut out = Vec::with_capacity(count);
     let mut index = 0;
     let mut word = 0;
-    let mut prev_space = true;
     for (li, (line, w)) in lines.into_iter().zip(widths).enumerate() {
         let mut x = match style.align {
             TextAlign::Left => 0.0,
@@ -87,6 +86,8 @@ pub fn layout(fonts: &FontSystem, text: &str, style: &TextStyle) -> TextLayout {
             TextAlign::Right => box_w - w,
         };
         let y = li as f64 * line_h + baseline_in_line;
+        // A line break separates words just like a space does.
+        let mut prev_space = true;
         for g in line {
             let space = g.ch.is_whitespace();
             if !space && prev_space && index > 0 {

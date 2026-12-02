@@ -1,0 +1,58 @@
+{
+  "name": "@dynamic-motion/react",
+  "version": "0.2.0",
+  "description": "Write videos in React and TypeScript, rendered by the native Dynamic Motion engine.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MuhammadNoman76/dynamic-motion.git",
+    "directory": "packages/react"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json",
+    "./assets": {
+      "types": "./assets.d.ts"
+    }
+  },
+  "bin": {
+    "dmotion": "./bin/dmotion.js"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "assets.d.ts",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test dist-test/",
+    "prepack": "node build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.0",
+    "react-reconciler": "^0.34.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-reconciler": "^0.34.0",
+    "react": "^19.3.0",
+    "typescript": "^5.9.0"
+  }
+}

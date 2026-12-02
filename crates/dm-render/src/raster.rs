@@ -1,10 +1,10 @@
 //! Scene tree rasterization.
 
-use crate::{Renderer, convert, effects, resolve_path};
+use crate::{Renderer, convert, effects};
 use dm_core::{Color, Vec2};
 use dm_scene::{
-    Anchor, BlendMode, Content, Effect, Fit, GlyphStyle, ImageNode, MaskMode, Node, ShapeNode,
-    TextNode, Trim, VideoNode,
+    Anchor, BlendMode, Content, Effect, Fit, GlyphStyle, HtmlNode, ImageNode, MaskMode, Node,
+    ShapeNode, TextNode, Trim, VideoNode,
 };
 use kurbo::{BezPath, ParamCurve, ParamCurveArclen, PathSeg, Shape};
 use tiny_skia as sk;
@@ -178,6 +178,8 @@ impl Renderer {
             Content::Text(t) => self.draw_text(t, target, ts, opacity as f64, blend),
             Content::Image(i) => self.draw_image(i, target, ts, opacity, blend),
             Content::Video(v) => self.draw_video(dc, v, target, ts, opacity, blend),
+            Content::Audio(_) => {}
+            Content::Html(h) => self.draw_html(h, target, ts, opacity, blend),
         }
     }
 
@@ -232,6 +234,8 @@ impl Renderer {
             Content::Video(v) => self
                 .video_box(v)
                 .map(|b| kurbo::Rect::new(0.0, 0.0, b.x, b.y)),
+            Content::Audio(_) => None,
+            Content::Html(h) => Some(kurbo::Rect::new(0.0, 0.0, h.width, h.height)),
         }
     }
 
@@ -275,6 +279,11 @@ impl Renderer {
             Content::Video(v) => self
                 .video_box(v)
                 .map(|b| convert::map_rect(ts, kurbo::Rect::new(0.0, 0.0, b.x, b.y))),
+            Content::Audio(_) => None,
+            Content::Html(h) => Some(convert::map_rect(
+                ts,
+                kurbo::Rect::new(0.0, 0.0, h.width, h.height),
+            )),
         }
     }
 
@@ -413,15 +422,13 @@ impl Renderer {
     // ------------------------------------------------------------------ media
 
     fn image_box(&self, i: &ImageNode) -> Option<Vec2> {
-        let img = self
-            .images
-            .get(&i.source, self.options.asset_root.as_deref())?;
+        let img = self.images.get(&i.source, |p| self.asset(p))?;
         let (w, h) = img.size();
         Some(i.size.resolve(Vec2::new(w as f64, h as f64)))
     }
 
     fn video_box(&self, v: &VideoNode) -> Option<Vec2> {
-        let path = resolve_path(&v.path, self.options.asset_root.as_deref());
+        let path = self.asset(&v.path)?;
         let info = self.videos.info(&path)?;
         Some(
             v.size
@@ -437,10 +444,7 @@ impl Renderer {
         opacity: f32,
         blend: sk::BlendMode,
     ) {
-        let Some(img) = self
-            .images
-            .get(&i.source, self.options.asset_root.as_deref())
-        else {
+        let Some(img) = self.images.get(&i.source, |p| self.asset(p)) else {
             return;
         };
         let (iw, ih) = img.size();
@@ -470,7 +474,9 @@ impl Renderer {
         opacity: f32,
         blend: sk::BlendMode,
     ) {
-        let path = resolve_path(&v.path, self.options.asset_root.as_deref());
+        let Some(path) = self.asset(&v.path) else {
+            return;
+        };
         let Some((info, frame)) =
             self.videos
                 .frame(&path, v.time.max(0.0), dc.fps, dc.max_w, dc.max_h)
@@ -493,6 +499,56 @@ impl Renderer {
             device_scale,
             blend,
         );
+    }
+}
+
+impl Renderer {
+    #[cfg(feature = "html")]
+    fn draw_html(
+        &self,
+        h: &HtmlNode,
+        target: &mut sk::Pixmap,
+        ts: sk::Transform,
+        opacity: f32,
+        blend: sk::BlendMode,
+    ) {
+        if h.width < 1.0 || h.height < 1.0 {
+            return;
+        }
+        let root = self.options.asset_root.as_deref();
+        let picture = match self.html.picture(h, self.options.scale, root) {
+            Ok(p) => p,
+            Err(e) => {
+                self.fail(e);
+                return;
+            }
+        };
+        let bx = Vec2::new(h.width, h.height);
+        let dest = kurbo::Rect::new(0.0, 0.0, h.width, h.height);
+        let device_scale = convert::scale_of(ts) * h.width / picture.width().max(1) as f64;
+        draw_raster(
+            &picture,
+            dest,
+            bx,
+            h.radius,
+            target,
+            ts,
+            opacity,
+            device_scale,
+            blend,
+        );
+    }
+
+    #[cfg(not(feature = "html"))]
+    fn draw_html(
+        &self,
+        _h: &HtmlNode,
+        _target: &mut sk::Pixmap,
+        _ts: sk::Transform,
+        _opacity: f32,
+        _blend: sk::BlendMode,
+    ) {
+        self.fail("this build has no HTML layers (enable the `html` feature)".into());
     }
 }
 

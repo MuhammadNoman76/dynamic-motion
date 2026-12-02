@@ -1,6 +1,6 @@
 [package]
 name = "dm-cli"
-description = "The `dmotion` command line: render JSON video projects and scaffold new Rust video projects."
+description = "The `dmotion` command line: preview and render React/TypeScript, JSON and Rust video projects."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,5 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 dynamic-motion.workspace = true
+dm-js.workspace = true
+serde_json.workspace = true
 anyhow.workspace = true
 clap.workspace = true

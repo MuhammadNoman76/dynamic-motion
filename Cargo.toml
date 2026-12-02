@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/MuhammadNoman76/dynamic-motion"
@@ -13,6 +13,10 @@ authors = ["Muhammad Noman"]
 [workspace.dependencies]
 dm-core = { path = "crates/dm-core" }
 dm-scene = { path = "crates/dm-scene" }
+dm-assets = { path = "crates/dm-assets" }
+dm-audio = { path = "crates/dm-audio" }
+dm-html = { path = "crates/dm-html" }
+dm-js = { path = "crates/dm-js" }
 dm-render = { path = "crates/dm-render" }
 dm-export = { path = "crates/dm-export" }
 dm-preview = { path = "crates/dm-preview" }
@@ -31,6 +35,8 @@ clap = { version = "4.6", features = ["derive", "string"] }
 indicatif = "0.18"
 minifb = "0.29"
 parking_lot = "0.12"
+ureq = "3.5"
+ctrlc = "3.4"
 
 [profile.release]
 opt-level = 3

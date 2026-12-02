@@ -1,0 +1,20 @@
+[package]
+name = "dm-js"
+description = "Bridge between Dynamic Motion and JavaScript: React/TypeScript compositions evaluated by Node.js, rendered natively."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+dm-core.workspace = true
+dm-scene.workspace = true
+anyhow.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dm-core.workspace = true

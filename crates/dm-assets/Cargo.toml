@@ -1,0 +1,19 @@
+[package]
+name = "dm-assets"
+description = "Asset location for Dynamic Motion: local paths, cached remote URLs and Google Fonts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+parking_lot.workspace = true
+ureq = { workspace = true, optional = true }
+
+[features]
+default = ["remote"]
+# Download `http(s)://` assets and Google Fonts. Without it only local files work.
+remote = ["dep:ureq"]
