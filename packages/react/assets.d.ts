@@ -1,6 +1,6 @@
 // Imported media files resolve to their path, ready to be used as `src`:
 //
-//   /// <reference types="@dynamic-motion/react/assets" />
+//   /// <reference types="dynamic-motion/assets" />
 //   import logo from './logo.png';
 //   <Image src={logo} />
 declare module '*.png' { const src: string; export default src; }

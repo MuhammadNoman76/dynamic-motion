@@ -211,6 +211,7 @@ function node(inst: Instance): WireNode | null {
       if (p.css) out.css = p.css;
       if (p.head) out.head = p.head;
       if (typeof p.animated === 'boolean') out.animated = p.animated;
+      if (p.sound === true) out.sound = true;
       if (p.pageProps !== undefined) out.props = p.pageProps;
       break;
     default:

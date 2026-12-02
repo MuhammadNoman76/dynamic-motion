@@ -139,6 +139,9 @@ pub struct HtmlNode {
     /// JSON exposed to the page as `window.dmotion.props`.
     pub props: Option<Arc<str>>,
     pub radius: f64,
+    /// The page may declare sounds (`window.dmotion.sounds`); the exporter asks it on
+    /// every frame and mixes what it reports.
+    pub sound: bool,
 }
 
 /// One sound source found in a scene at a single frame.
@@ -172,6 +175,19 @@ pub fn collect_audio(node: &Node, out: &mut Vec<AudioEmitter>) {
             volume: v.volume,
             playback_rate: v.playback_rate,
         }),
+        _ => {}
+    }
+}
+
+/// Collect the HTML layers of a scene whose pages may declare sounds.
+pub fn collect_sound_layers<'a>(node: &'a Node, out: &mut Vec<&'a HtmlNode>) {
+    match &node.content {
+        Content::Group(children) => {
+            for c in children {
+                collect_sound_layers(c, out);
+            }
+        }
+        Content::Html(h) if h.sound => out.push(h),
         _ => {}
     }
 }
@@ -239,6 +255,7 @@ fn html_node(source: HtmlSource, width: f64, height: f64) -> Node {
         animated: None,
         props: None,
         radius: 0.0,
+        sound: false,
     }))))
 }
 

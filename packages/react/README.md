@@ -1,10 +1,14 @@
-# @dynamic-motion/react
+# dynamic-motion
+
+```sh
+npm install dynamic-motion react
+```
 
 Write videos in React and TypeScript. Frames are drawn by the native
 [Dynamic Motion](https://github.com/MuhammadNoman76/dynamic-motion) engine, not by a browser.
 
 ```tsx
-import { Background, Composition, Text, registerRoot, spring, useCurrentFrame, useVideoConfig } from '@dynamic-motion/react';
+import { Background, Composition, Text, registerRoot, spring, useCurrentFrame, useVideoConfig } from 'dynamic-motion';
 
 function Hello({ title }: { title: string }) {
   const frame = useCurrentFrame();
@@ -43,7 +47,8 @@ cargo install --git https://github.com/MuhammadNoman76/dynamic-motion dm-cli
 - You draw with native nodes (`Group`, `Rect`, `Circle`, `Path`, `Text`, `Image`, `Video`,
   `Audio`) and use `<Html>` for layers that should be laid out by a real browser engine.
 - `webComponent()` renders a component with react-dom in a real browser, as a layer or
-  as the whole composition (`renderer="browser"`), so any React library works.
+  as the whole composition (`renderer="browser"`), so any React library works. Native
+  nodes, `<Audio>` and `<Video>` work inside too.
 - `<Lottie>`, `<Rive>` and `<ThreeCanvas>` are built in (install `lottie-web`,
   `@rive-app/canvas` or `three`), and so are `<Captions>` with SRT, WebVTT and Whisper
   transcript import.

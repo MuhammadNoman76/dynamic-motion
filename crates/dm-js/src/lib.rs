@@ -156,8 +156,7 @@ fn find_server(entry: &Path) -> Result<PathBuf> {
         return Ok(PathBuf::from(p));
     }
     let rel = Path::new("node_modules")
-        .join("@dynamic-motion")
-        .join("react")
+        .join("dynamic-motion")
         .join("dist")
         .join("server.js");
     let start = std::path::absolute(entry).unwrap_or_else(|_| entry.to_path_buf());
@@ -173,7 +172,7 @@ fn find_server(entry: &Path) -> Result<PathBuf> {
     }
     bail!(
         "cannot find the React SDK. Install it in your project with\n\n    \
-         npm install @dynamic-motion/react react\n\n\
+         npm install dynamic-motion react\n\n\
          (looked for {} from {} upwards)",
         rel.display(),
         start.parent().unwrap_or(Path::new(".")).display()

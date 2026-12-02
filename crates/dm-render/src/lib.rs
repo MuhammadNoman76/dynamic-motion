@@ -154,6 +154,36 @@ impl Renderer {
         }
     }
 
+    /// The sounds an HTML layer's page declares at the layer's frame (see
+    /// [`dm_scene::HtmlNode::sound`]). Asks the browser; problems are recorded like
+    /// drawing problems are.
+    pub fn html_sounds(&self, node: &dm_scene::HtmlNode) -> Vec<dm_scene::AudioEmitter> {
+        #[cfg(feature = "html")]
+        {
+            let root = self.options.asset_root.as_deref();
+            match html::sounds(node, self.options.scale, root) {
+                Ok(list) => list
+                    .into_iter()
+                    .map(|s| dm_scene::AudioEmitter {
+                        src: PathBuf::from(s.src),
+                        time: s.time,
+                        volume: s.volume,
+                        playback_rate: s.playback_rate,
+                    })
+                    .collect(),
+                Err(e) => {
+                    self.fail(e);
+                    Vec::new()
+                }
+            }
+        }
+        #[cfg(not(feature = "html"))]
+        {
+            let _ = node;
+            Vec::new()
+        }
+    }
+
     /// Take the first problem that left a frame incomplete since the last call. Exports
     /// check this so a video with a missing layer is an error instead of a surprise.
     pub fn take_error(&self) -> Option<String> {

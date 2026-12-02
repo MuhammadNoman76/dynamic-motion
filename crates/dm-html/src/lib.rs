@@ -61,6 +61,17 @@ pub struct Capture {
     pub animated: bool,
 }
 
+/// A sound a page declares for one frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sound {
+    /// A path, `file:` URL or `http(s)` URL.
+    pub src: String,
+    /// Position in the source in seconds.
+    pub time: f64,
+    pub volume: f64,
+    pub playback_rate: f64,
+}
+
 /// True if a browser for HTML layers is installed.
 pub fn available() -> bool {
     find_browser().is_some()
@@ -330,7 +341,16 @@ fn load(tab: &mut Tab, url: &str) -> Result<()> {
     Ok(())
 }
 
-fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result<Capture> {
+/// Bring a tab to the requested page and frame. Returns what the page reported:
+/// whether it animates and which sounds it declares. `present` waits until the new
+/// frame is on screen, which a screenshot needs and a question about sounds does not.
+fn seek_on(
+    tab: &mut Tab,
+    req: &Request,
+    docs: &Path,
+    doc_key: u64,
+    present: bool,
+) -> Result<Value> {
     let (w, h) = (req.width.clamp(1, 16_384), req.height.clamp(1, 16_384));
     let scale = if req.scale.is_finite() {
         req.scale.clamp(0.1, 8.0)
@@ -375,6 +395,7 @@ fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result
         "width": w,
         "height": h,
         "props": props,
+        "present": present,
     });
     let seek = tab.page.eval(&format!("__dmotion.seek({state})"))?;
     if let Some(problem) = seek["fatal"].as_str() {
@@ -386,6 +407,11 @@ fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result
         }
     }
 
+    Ok(seek)
+}
+
+fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result<Capture> {
+    let seek = seek_on(tab, req, docs, doc_key, true)?;
     let shot = tab.page.call(
         "Page.captureScreenshot",
         json!({ "format": "png", "optimizeForSpeed": true, "captureBeyondViewport": false }),
@@ -406,25 +432,51 @@ fn capture_on(tab: &mut Tab, req: &Request, docs: &Path, doc_key: u64) -> Result
     })
 }
 
-/// Render a page at a frame of its timeline.
-pub fn capture(req: &Request) -> Result<Capture> {
-    // Everything that makes a document different; a swappable body is not part of it.
+/// Everything that makes a document different; a swappable body is not part of it.
+fn document_key(req: &Request) -> u64 {
     let own = req.markup.is_some_and(needs_own_document);
-    let doc_key = hash_of(&[
+    hash_of(&[
         &req.url,
         &req.css,
         &req.head,
         &req.base_dir,
         &own.then_some(req.markup),
-    ]);
+    ])
+}
+
+fn with_tab<T>(req: &Request, run: impl FnOnce(&mut Tab, &Path, u64) -> Result<T>) -> Result<T> {
+    let doc_key = document_key(req);
     let mut tab = checkout(doc_key)?;
     let docs = match POOL.lock().as_ref() {
         Some(p) => p.docs.clone(),
         None => bail!("the browser was shut down"),
     };
-    let result = capture_on(&mut tab, req, &docs, doc_key);
+    let result = run(&mut tab, &docs, doc_key);
     checkin(result.is_ok().then_some(tab));
     result
+}
+
+/// Render a page at a frame of its timeline.
+pub fn capture(req: &Request) -> Result<Capture> {
+    with_tab(req, |tab, docs, key| capture_on(tab, req, docs, key))
+}
+
+/// The sounds a page declares at a frame of its timeline, without taking a picture.
+/// Pages declare them by setting `window.dmotion.sounds` while handling the frame.
+pub fn sounds(req: &Request) -> Result<Vec<Sound>> {
+    let seek = with_tab(req, |tab, docs, key| seek_on(tab, req, docs, key, false))?;
+    let list = seek["sounds"].as_array().cloned().unwrap_or_default();
+    Ok(list
+        .iter()
+        .filter_map(|s| {
+            Some(Sound {
+                src: s["src"].as_str().filter(|v| !v.is_empty())?.to_string(),
+                time: s["time"].as_f64()?,
+                volume: s["volume"].as_f64().unwrap_or(1.0),
+                playback_rate: s["playbackRate"].as_f64().unwrap_or(1.0),
+            })
+        })
+        .collect())
 }
 
 #[cfg(test)]

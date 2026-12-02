@@ -9,7 +9,7 @@ import {
   spring,
   useCurrentFrame,
   useVideoConfig,
-} from '@dynamic-motion/react';
+} from 'dynamic-motion';
 
 export interface HelloProps extends Record<string, unknown> {
   title: string;

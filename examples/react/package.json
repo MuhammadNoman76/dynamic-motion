@@ -1,6 +1,6 @@
 {
   "name": "dynamic-motion-react-example",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dynamic-motion/react": "file:../../packages/react",
+    "dynamic-motion": "file:../../packages/react",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": ">=0.150.0",

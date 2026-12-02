@@ -73,6 +73,36 @@ fn document_key(node: &HtmlNode, scale: f64, root: Option<&Path>) -> u64 {
     h.finish()
 }
 
+fn request<'a>(node: &'a HtmlNode, scale: f64, root: Option<&'a Path>) -> dm_html::Request<'a> {
+    let (markup, url) = match &node.source {
+        HtmlSource::Inline(m) => (Some(&**m), None),
+        HtmlSource::Url(u) => (None, u.to_str()),
+    };
+    dm_html::Request {
+        markup,
+        url,
+        css: node.css.as_deref(),
+        head: node.head.as_deref(),
+        base_dir: root,
+        width: node.width.round().max(1.0) as u32,
+        height: node.height.round().max(1.0) as u32,
+        scale,
+        frame: node.frame,
+        fps: node.fps,
+        duration: node.duration,
+        props: node.props.as_deref(),
+    }
+}
+
+/// The sounds the page of `node` declares at its frame.
+pub(crate) fn sounds(
+    node: &HtmlNode,
+    scale: f64,
+    root: Option<&Path>,
+) -> Result<Vec<dm_html::Sound>, String> {
+    dm_html::sounds(&request(node, scale, root)).map_err(|e| format!("HTML layer: {e:#}"))
+}
+
 impl HtmlCache {
     /// The picture of `node` at its frame. `Err` carries what went wrong in the browser.
     pub(crate) fn picture(
@@ -125,24 +155,7 @@ impl HtmlCache {
         root: Option<&Path>,
         key: u64,
     ) -> Result<Arc<sk::Pixmap>, String> {
-        let (markup, url) = match &node.source {
-            HtmlSource::Inline(m) => (Some(&**m), None),
-            HtmlSource::Url(u) => (None, u.to_str()),
-        };
-        let request = dm_html::Request {
-            markup,
-            url,
-            css: node.css.as_deref(),
-            head: node.head.as_deref(),
-            base_dir: root,
-            width: node.width.round().max(1.0) as u32,
-            height: node.height.round().max(1.0) as u32,
-            scale,
-            frame: node.frame,
-            fps: node.fps,
-            duration: node.duration,
-            props: node.props.as_deref(),
-        };
+        let request = request(node, scale, root);
         let shot = dm_html::capture(&request).map_err(|e| format!("HTML layer: {e:#}"))?;
         let animated = node.animated.unwrap_or(shot.animated);
         {

@@ -6,7 +6,7 @@ Dynamic Motion is a motion-graphics and video engine. You describe a video as a 
 
 ```tsx
 import { Background, Composition, Text, linearGradient, registerRoot, spring,
-         useCurrentFrame, useVideoConfig } from '@dynamic-motion/react';
+         useCurrentFrame, useVideoConfig } from 'dynamic-motion';
 
 function Hello({ title }: { title: string }) {
   const frame = useCurrentFrame();
@@ -114,13 +114,10 @@ dmotion new my-video              # Rust
 dmotion init intro.json           # a JSON timeline
 ```
 
-The React SDK lives in [`packages/react`](packages/react) and is not on npm yet. Until it is, build it from a checkout and scaffold with `--path`:
+The React SDK is the npm package [`dynamic-motion`](https://www.npmjs.com/package/dynamic-motion) (source in [`packages/react`](packages/react)). A scaffolded project already depends on it; to add it to an existing project:
 
 ```sh
-git clone https://github.com/MuhammadNoman76/dynamic-motion
-cd dynamic-motion/packages/react && npm install && npm run build && cd ../..
-dmotion new my-video --react --path .
-cd my-video && npm install && npm run dev
+npm install dynamic-motion react
 ```
 
 A `dmotion` built inside the checkout finds the SDK by itself, so the bundled example runs without `npm install`:
@@ -273,14 +270,17 @@ A whole composition can be drawn by the browser, which is how existing Remotion 
 ```
 
 - Inside, `useCurrentFrame`, `useVideoConfig`, `Sequence`, `Series`, `interpolate`, `spring`, `delayRender` and `<AbsoluteFill>` work as usual. Libraries that animate with `requestAnimationFrame` or the clock follow the timeline.
+- **One vocabulary on both sides.** `<Rect>`, `<Circle>`, `<Path>`, `<Text>`, `<Group>`, `<Image>` and the other native nodes also work inside, with the same props and coordinates; there the browser draws them with SVG and CSS. A component can be written once and used natively or in the browser. The pictures are close, not pixel-identical: text is shaped by the browser, sweep gradients fall back to a solid color, and `<Mask>` supports a single rectangle or circle.
+- **Sound and video.** `<Audio>` and `<Video>` placed inside are part of the soundtrack, with sequences and per-frame volume, and `<Video>` plays as a real video element positioned frame by frame. The exporter asks the browser which sounds each layer declares; pass `layer={{ silent: true }}` for layers without sound to skip that.
 - Props travel to the browser as JSON: pass data, not functions. `layer` positions and composites the result (`x`, `y`, `width`, `height`, `opacity`, `blur`, `blend`, ...).
-- Needs `react-dom` in the project. Sound must stay in native components: `<Audio>` and the soundtrack of `<Video>` are collected from the native tree.
+- Needs `react-dom` in the project.
 
 ### Lottie, Rive, three.js
 
 ```tsx
 <Lottie src="confetti.json" loop layer={{ width: 600, height: 600, x: 960, y: 400 }} />
 <Rive src="hero.riv" animation="idle" layer={{ width: 800, height: 600 }} />
+<Rive src="car.riv" stateMachine="bumpy" triggers={{ bump: [20, 50] }} inputs={{ speed: 2 }} />
 
 const Globe = webComponent('Globe', () => (
   <ThreeCanvas
@@ -291,7 +291,7 @@ const Globe = webComponent('Globe', () => (
 ));
 ```
 
-All three are positioned by the video's frame, never by the wall clock, so they render identically every time. Install what you use: `lottie-web`, `@rive-app/canvas`, `three`. react-three-fiber works inside a web component without a wrapper. Rive state machines react to input rather than time and are not supported.
+All three are positioned by the video's frame, never by the wall clock, so they render identically every time. Install what you use: `lottie-web`, `@rive-app/canvas`, `three`. react-three-fiber works inside a web component without a wrapper. Rive state machines are simulated one video frame at a time from the start of the layer, with `inputs` held and `triggers` fired at the frames you give, so every render is the same.
 
 ### Captions
 
@@ -304,7 +304,21 @@ import subtitles from './subtitles.srt';         // or an .srt / .vtt file
 <Captions captions={parseSrt(subtitles)} x={960} y={900} />
 ```
 
-`<Captions>` draws native text with the spoken word highlighted. `createCaptionPages` groups words into pages (one word at a time, or whole sentences), `useCaption` gives you the current page and word to build your own look, and `parseSrt`, `parseVtt` and `serializeSrt` read and write subtitle files. Transcribing audio is not built in: run Whisper yourself and pass its JSON to `whisperToCaptions`.
+`<Captions>` draws native text with the spoken word highlighted. `createCaptionPages` groups words into pages (one word at a time, or whole sentences), `useCaption` gives you the current page and word to build your own look, and `parseSrt`, `parseVtt` and `serializeSrt` read and write subtitle files.
+
+To get captions from speech:
+
+```sh
+dmotion transcribe talk.mp4                       # writes talk.captions.json, one caption per word
+dmotion transcribe talk.mp4 --language ur --model small --srt talk.srt
+```
+
+```tsx
+import captions from './talk.captions.json';
+<Captions captions={captions} x={960} y={900} />
+```
+
+`transcribe` runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) locally; nothing is uploaded. The model is downloaded on first use. On 64-bit Windows the whisper.cpp program is downloaded too; on macOS and Linux install it first (`brew install whisper-cpp`) or point `DMOTION_WHISPER` at it. Transcripts from elsewhere work as well: pass whisper.cpp or OpenAI JSON through `whisperToCaptions`.
 
 ---
 
@@ -496,6 +510,7 @@ Remotion pioneered "videos as code" with React, and it renders every frame by ta
 | HTML and CSS | Everything is HTML/CSS | Native by default; any layer, or a whole composition, can be HTML/CSS |
 | React libraries that need a DOM | Anywhere | In `webComponent()` layers and `renderer="browser"` compositions |
 | Lottie, Rive, three.js, captions | Separate packages | Built into the SDK |
+| Speech to captions | Installs and runs whisper.cpp | `dmotion transcribe` (whisper.cpp) |
 | CSS animations | Not supported (not frame-synced) | Follow the timeline automatically in HTML layers |
 | Per-letter text animation | Split text into elements by hand | `glyph` callback, shaping stays intact |
 | Motion blur | Per-component trail / camera blur | Temporal super-sampling with shutter angle, on everything |
@@ -510,19 +525,16 @@ What Remotion has and Dynamic Motion does not have yet:
 - **Studio.** A browser-based editor with a visual timeline and a props editor. The preview here is a player window with a scrub bar.
 - **`<Player>`.** Embedding a composition in a web page, interactively.
 - **Cloud rendering.** Lambda and Cloud Run integrations for rendering at scale.
-- **Speech recognition.** Remotion can install and run Whisper for you. Here you run it yourself and pass the transcript to `whisperToCaptions`.
-- **One tree for everything.** In a browser-rendered component you cannot use native nodes, and sound placed inside it is not picked up; both have to live in the native part of the composition.
 - **Maturity.** Remotion has years of production use, documentation and a community behind it.
 
 ## Roadmap
 
-- [ ] Publish `@dynamic-motion/react` to npm and prebuilt `dmotion` binaries
+- [ ] Prebuilt `dmotion` binaries, so `npm install` is all a React project needs
 - [ ] Layout nodes (row/column/stack) so native layers need fewer coordinates
 - [ ] Props editor and timeline GUI in the preview
 - [ ] Web player (WASM build of the renderer)
 - [ ] Native color emoji and bidirectional text (today: use an HTML layer)
 - [ ] Native Lottie playback (today it runs in a browser layer) and SVG file import
-- [ ] Built-in transcription for captions
 - [ ] GPU backend for real-time 4K preview
 - [ ] Distributed rendering (split frame ranges across machines)
 
@@ -541,9 +553,9 @@ crates/
   dm-preview      real-time preview window with live reload
   dm-js           bridge to Node.js workers that evaluate React projects
   dynamic-motion  facade crate: prelude, App CLI, JSON projects, templates
-  dm-cli          the `dmotion` binary
+  dm-cli          the `dmotion` binary, including `dev` and `transcribe`
 packages/
-  react           @dynamic-motion/react: components, hooks, the React renderer, the worker
+  react           the `dynamic-motion` npm package: components, hooks, the React renderer, the worker
 ```
 
 **Rendering.** Worker threads pull frame numbers and evaluate the scene function. They rasterize the frame, using offscreen layers only where effects, masks or group opacity need them. A reorder buffer streams frames in order into FFmpeg's stdin, and a bounded in-flight window keeps memory flat for long renders.

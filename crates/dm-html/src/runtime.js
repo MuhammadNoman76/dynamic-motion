@@ -83,6 +83,8 @@
     async seek(state) {
       Object.assign(info, state);
       now = state.time * 1000;
+      // Sounds the page declares for this frame; filled in by the page's own scripts.
+      info.sounds = [];
 
       // requestAnimationFrame loops advance exactly one step per captured frame.
       const callbacks = [...rafs.values()];
@@ -116,8 +118,9 @@
       const pending = [...document.images].filter((img) => !img.complete);
       if (pending.length) await Promise.all(pending.map((img) => settled(img, ['load', 'error'])));
 
-      // Without this the screenshot can show the frame from before the seek.
-      await presented();
+      // Without this the screenshot can show the frame from before the seek. When only
+      // the page's state is wanted (its sounds), nothing has to reach the screen.
+      if (state.present !== false) await presented();
 
       const reported = errors;
       errors = [];
@@ -125,6 +128,7 @@
       fatal = null;
       return {
         fatal: failure,
+        sounds: Array.isArray(info.sounds) ? info.sounds : [],
         // A page counts as animated when something in it can change with time: running
         // animations, frame callbacks or listeners, timers, or self-painting elements.
         animated:

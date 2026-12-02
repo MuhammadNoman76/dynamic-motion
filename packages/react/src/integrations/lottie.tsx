@@ -92,4 +92,4 @@ function LottieInner({ src, animationData, loop, playbackRate = 1, fit = 'contai
  * <Lottie src="confetti.json" loop layer={{ width: 600, height: 600, x: 960, y: 400 }} />
  * ```
  */
-export const Lottie = webComponent<LottieProps>('dynamic-motion:Lottie', LottieInner);
+export const Lottie = webComponent<LottieProps>('dynamic-motion:Lottie', LottieInner, { silent: true });

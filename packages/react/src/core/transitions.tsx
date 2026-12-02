@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { EasingFunction } from '../animation/easing.js';
 import { measureSpring, spring, type SpringConfig } from '../animation/spring.js';
+import { Circle, Group, Mask, Rect } from '../nodes/components.js';
 import { TimelineContext, useConfig, useTimeline, type VideoConfig } from './context.js';
 
 export type TransitionDirection = 'from-left' | 'from-right' | 'from-top' | 'from-bottom';
@@ -25,8 +26,8 @@ export interface Timing {
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const group = (props: Record<string, unknown>, children: ReactNode) =>
-  createElement('dm-group', props, children);
+const group = (props: Record<string, unknown>, ...children: ReactNode[]) =>
+  createElement(Group, props, ...children);
 
 const VECTORS: Record<TransitionDirection, [number, number]> = {
   'from-left': [-1, 0],
@@ -77,13 +78,8 @@ export function wipe(options: { direction?: TransitionDirection; feather?: numbe
             : direction === 'from-top'
               ? { width: w * 3, height: h * pc + f2, anchor: [0.5, 0], x: w / 2, y: -f2 }
               : { width: w * 3, height: h * pc + f2, anchor: [0.5, 1], x: w / 2, y: h + f2 };
-      return group(
-        {},
-        createElement(Fragment, null, [
-          createElement('dm-mask', { key: 'mask' }, createElement('dm-rect', { ...rect, blur: feather })),
-          createElement(Fragment, { key: 'scene' }, c),
-        ]),
-      );
+      // The mask is a direct child of the group so both renderers find it.
+      return group({}, createElement(Mask, null, createElement(Rect, { ...rect, blur: feather } as never)), c);
     },
     exit: (c) => c,
   };
@@ -104,17 +100,7 @@ export function iris(): Presentation {
   return {
     enter(c, p, { width, height }) {
       const radius = Math.max((Math.hypot(width, height) / 2) * clamp01(p), 0.01);
-      return group(
-        {},
-        createElement(Fragment, null, [
-          createElement(
-            'dm-mask',
-            { key: 'mask' },
-            createElement('dm-circle', { radius, x: width / 2, y: height / 2 }),
-          ),
-          createElement(Fragment, { key: 'scene' }, c),
-        ]),
-      );
+      return group({}, createElement(Mask, null, createElement(Circle, { radius, x: width / 2, y: height / 2 })), c);
     },
     exit: (c) => c,
   };

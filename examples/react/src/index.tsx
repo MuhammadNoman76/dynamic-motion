@@ -1,4 +1,4 @@
-import { Composition, registerRoot } from '@dynamic-motion/react';
+import { Composition, registerRoot } from 'dynamic-motion';
 import { Hello } from './Hello';
 import { Showcase } from './Showcase';
 import { BrowserOnly, WebShowcase } from './Web';
