@@ -232,3 +232,12 @@ fn watch_mode_reloads_changed_sources() {
     let comps = wait("the fix").expect("reload succeeds again");
     assert_eq!(comps[0].resolve(None).unwrap().meta.duration, 10);
 }
+
+#[test]
+fn the_checkout_sdk_is_found_when_it_is_built() {
+    let built = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/react/dist/server.js")
+        .is_file();
+    // Holds wherever the program ends up, as long as the checkout it came from is there.
+    assert_eq!(dm_js::sdk_dir().is_some(), built);
+}
