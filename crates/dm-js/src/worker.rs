@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
@@ -34,13 +34,28 @@ fn node_bin() -> String {
     std::env::var("DMOTION_NODE").unwrap_or_else(|_| "node".into())
 }
 
+/// Windows "verbatim" paths (`\\?\C:\...`, what `canonicalize` returns) as ordinary
+/// paths. Node.js before version 24 cannot load a script given in the verbatim form.
+fn plain(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => PathBuf::from(rest),
+        None => path.to_path_buf(),
+    }
+}
+
 impl Worker {
     pub fn spawn(server: &Path, entry: &Path, watch: bool, shared: Arc<Shared>) -> Result<Worker> {
         let mut cmd = Command::new(node_bin());
         cmd.arg("--enable-source-maps")
-            .arg(server)
+            .arg(plain(server))
             .arg("--entry")
-            .arg(entry);
+            .arg(plain(entry));
         if watch {
             cmd.arg("--watch");
         }
@@ -225,5 +240,24 @@ impl Drop for Worker {
         let mut child = self.child.lock();
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbatim_paths_become_plain() {
+        assert_eq!(
+            plain(Path::new(r"\\?\D:\a\server.js")),
+            Path::new(r"D:\a\server.js")
+        );
+        assert_eq!(
+            plain(Path::new(r"\\?\UNC\host\share\x.js")),
+            Path::new(r"\\host\share\x.js")
+        );
+        assert_eq!(plain(Path::new("/home/a/x.js")), Path::new("/home/a/x.js"));
+        assert_eq!(plain(Path::new(r"C:\a\x.js")), Path::new(r"C:\a\x.js"));
     }
 }
