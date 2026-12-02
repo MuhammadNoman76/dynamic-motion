@@ -598,7 +598,7 @@ cargo fmt --all
 
 The Rust tests that drive Node.js, the browser or FFmpeg skip themselves when those are not installed.
 
-**Releasing.** Set the same version in `Cargo.toml` and `packages/react/package.json`, merge, then push a tag `v<version>`. The release workflow builds `dmotion` for every platform, attaches the files and their checksums to a GitHub release, and publishes the npm package with those checksums inside (it needs an `NPM_TOKEN` repository secret for that).
+**Releasing.** Set the same version in `Cargo.toml` and `packages/react/package.json`, merge, then push a tag `v<version>`. The release workflow builds `dmotion` for every platform, attaches the files and their checksums to a GitHub release, and publishes the npm package with those checksums inside. No token is stored: npm trusts the workflow itself ([trusted publishing](https://docs.npmjs.com/trusted-publishers)), which is set up once on npmjs.com in the package's settings (GitHub Actions, this repository, workflow `release.yml`, `npm publish` allowed). If the npm step fails, fix the cause and run the workflow again by hand for the same tag (`gh workflow run release.yml -f tag=v<version>`); it publishes the existing release without rebuilding it.
 
 ## License
 

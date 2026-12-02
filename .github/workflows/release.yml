@@ -4,6 +4,15 @@ name: Release
 # attaches the files to a GitHub release and publishes the npm package with the checksums
 # of those files inside. The npm package's `dmotion` command downloads the matching file
 # on first use, so React users do not need a Rust toolchain.
+#
+# The npm step uses trusted publishing: npm accepts the package from this workflow without
+# a stored token. Set it up once on npmjs.com, in the dynamic-motion package under
+# Settings > Trusted publishing: GitHub Actions, this repository, workflow `release.yml`,
+# with `npm publish` allowed.
+#
+# The files of a release never change, because published packages carry their checksums.
+# Running the workflow by hand for a tag that already has a release therefore builds
+# nothing; it only publishes that version to npm if it is not there yet.
 on:
   push:
     tags: ["v*"]
@@ -21,8 +30,29 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  plan:
+    name: Check for an existing release
+    runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.check.outputs.built }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=$(gh release view "${TAG}" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' 2> /dev/null || true)
+          if grep -qx SHA256SUMS <<< "${assets}"; then
+            echo "Release ${TAG} already has its programs. They are not rebuilt."
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release ${TAG} has no programs yet. Building them."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.built != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -121,17 +151,17 @@ jobs:
             gh release create "${TAG}" dist/* --repo "${{ github.repository }}" \
               --title "Dynamic Motion ${TAG}" --notes-file notes.md --verify-tag
           fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: checksums
-          path: dist/SHA256SUMS
 
   npm:
     name: Publish to npm
-    needs: release
+    needs: [plan, release]
+    # After a new release, and also for a release that already existed.
+    if: ${{ !cancelled() && (needs.release.result == 'success' || (needs.release.result == 'skipped' && needs.plan.outputs.built == 'true')) }}
     runs-on: ubuntu-latest
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    permissions:
+      contents: read
+      # Lets npm check that the package really comes from this workflow.
+      id-token: write
     steps:
       - name: Checkout (SHA-256 repository)
         env:
@@ -143,11 +173,23 @@ jobs:
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v4
-        with:
-          name: checksums
+      - name: npm must be new enough for trusted publishing
+        run: |
+          node -e "
+            const [a, b, c] = process.argv[1].split('.').map(Number);
+            console.log('npm ' + process.argv[1]);
+            if (!(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))))) {
+              throw new Error('trusted publishing needs npm 11.5.1 or newer');
+            }
+          " "$(npm --version)"
+      - name: Checksums of the released programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${TAG}" --repo "${{ github.repository }}" --pattern SHA256SUMS
+          cat SHA256SUMS
       # The package carries the checksums of the programs built for this version, so what
       # its `dmotion` command downloads later is verified against the package itself.
       - name: Put the checksums into the package
@@ -169,18 +211,15 @@ jobs:
         working-directory: packages/react
         run: npm ci --no-audit --no-fund
       - name: Publish
-        if: env.NPM_TOKEN != ''
         working-directory: packages/react
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if npm view "dynamic-motion@${version}" version > /dev/null 2>&1; then
+          # Asked without the login file that setup-node writes: this is a public lookup.
+          if NPM_CONFIG_USERCONFIG=/dev/null npm view "dynamic-motion@${version}" version > /dev/null 2>&1; then
             echo "dynamic-motion@${version} is already on npm; nothing to publish."
-          else
-            npm publish --access public
+            exit 0
           fi
-      - name: No npm token
-        if: env.NPM_TOKEN == ''
-        run: |
-          echo "::warning::The NPM_TOKEN secret is not set, so the npm package was not published. Add it under Settings > Secrets and variables > Actions, then re-run this job."
+          if ! npm publish --access public; then
+            echo "::error::npm did not accept dynamic-motion@${version}. This workflow publishes without a token, so npm has to trust it first: on npmjs.com open the dynamic-motion package > Settings > Trusted publishing and add GitHub Actions with user ${GITHUB_REPOSITORY_OWNER}, repository ${GITHUB_REPOSITORY#*/}, workflow release.yml, and allow npm publish. Then run this workflow again for ${TAG}."
+            exit 1
+          fi
